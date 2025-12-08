@@ -3,6 +3,8 @@ import { ModalComponent } from '../view/ModalComponent.js';
 import { StatsComponent } from '../view/StatsComponent.js';
 import { CalendarComponent } from '../view/CalendarComponent.js';
 import { PhotoGrowthComponent } from '../view/PhotoGrowthComponent.js';
+import { apiService } from '../services/ApiService.js'; 
+
 
 
 
@@ -27,33 +29,63 @@ export class PetTrackerPresenter {
     this._init();
   }
 
-  _init() {
-    try {
-      // Если нет напоминаний — добавляем демо
-      const reminders = (this._model.getReminders && this._model.getReminders()) || [];
+_init() {
+  
+
+    // Работа с напоминаниями
+    const getRemindersMethod = this._model.getReminders && typeof this._model.getReminders === 'function';
+    if (getRemindersMethod) {
+      const reminders = this._model.getReminders() || [];
       if (!reminders || reminders.length === 0) {
         this._addDemoEvents();
       } else {
-        // очистим старые ветвизиты и подсеем нужные демо-ветвизиты, если их нет
         this._cleanupAndSeedVetReminders();
       }
-    } catch (err) {
-      // в крайнем случае всё же подсеем демонстрационные
+    } else {
+      console.warn('⚠ Метод getReminders не найден, добавляем демо-данные');
       this._addDemoEvents();
     }
 
-    this._renderHeader();
-    this._renderPetsSection();
-    this._renderRemindersSection();
-    this._renderStats();
-    this._renderCareLog();
-    this._renderPhotoGrowth();
-    this._renderCalendar();
-    this._renderFooter();
+          /// 1. СНАЧАЛА подписываемся на события
+      this._bindModelEvents();
 
-    this._bindModelEvents();
-    this._bindGlobalEvents();
-  }
+      // 2. Теперь рендер общего UI
+      this._renderHeader();
+      this._renderPetsSection();
+      this._renderRemindersSection();
+      this._renderStats();
+      this._renderCareLog();
+
+      // 3. Создаём PhotoGrowthComponent после подписок
+      this._photoGrowthComponent = new PhotoGrowthComponent(this._model);
+      this._container.appendChild(this._photoGrowthComponent.getElement());
+      if (typeof this._photoGrowthComponent._afterRender === 'function') {
+        this._photoGrowthComponent._afterRender();
+      }
+
+      // 4. Остальные части
+      this._renderCalendar();
+      this._renderFooter();
+
+      // 5. Глобальные события в конце
+      this._bindGlobalEvents();
+    
+
+}
+
+
+_showError(message) {
+  const errorHtml = `
+    <div style="text-align:center; padding:40px; color:var(--error-red);">
+      <h2>${message}</h2>
+      <p>Проверьте подключение к интернету</p>
+      <button onclick="location.reload()" style="padding:10px 20px; margin-top:20px;">
+        Обновить страницу
+      </button>
+    </div>
+  `;
+  this._container.innerHTML = errorHtml;
+}
 
   /* ===================== DEMO / SEED ===================== */
 
@@ -75,106 +107,6 @@ _addDemoEvents() {
       const tomorrow = this._formatDate(this._getDateOffset(1));
       const dayAfterTomorrow = this._formatDate(this._getDateOffset(2));
       
-      const demoActivities = [
-        {
-          id: Date.now() + 1,
-          petId: 1,
-          type: 'feeding',
-          date: today,
-          time: '08:00',
-          foodType: 'dry',
-          amount: 200,
-          description: 'Завтрак - сухой корм'
-        },
-        {
-          id: Date.now() + 2,
-          petId: 1,
-          type: 'walking',
-          date: today,
-          time: '09:00',
-          duration: 30,
-          distance: 2,
-          description: 'Утренняя прогулка',
-          title: 'Утренняя прогулка'
-        },
-        {
-          id: Date.now() + 3,
-          petId: 2,
-          type: 'feeding',
-          date: today,
-          time: '10:00',
-          foodType: 'wet',
-          amount: 100,
-          description: 'Влажный корм'
-        },
-        {
-          id: Date.now() + 4,
-          petId: 1,
-          type: 'walking',
-          date: tomorrow,
-          time: '17:00',
-          duration: 45,
-          distance: 3,
-          description: 'Вечерняя прогулка',
-          title: 'Вечерняя прогулка'
-        },
-        {
-          id: Date.now() + 5,
-          petId: 3,
-          type: 'feeding',
-          date: tomorrow,
-          time: '18:00',
-          foodType: 'natural',
-          amount: 50,
-          description: 'Свежие овощи'
-        },
-        {
-          id: Date.now() + 6,
-          petId: 2,
-          type: 'walking',
-          date: dayAfterTomorrow,
-          time: '11:00',
-          duration: 20,
-          distance: 1,
-          description: 'Игра в квартире',
-          title: 'Игра в квартире'
-        }
-      ];
-      
-      demoActivities.forEach(activity => {
-        if (this._model.addActivity) {
-          this._model.addActivity(activity);
-        }
-      });
-      
-    }
-    
-    if (existingReminders.length < 3) {
-      const demoReminders = [
-        {
-          id: Date.now() + 100,
-          petId: 1,
-          type: 'vet',
-          title: 'Визит к ветеринару',
-          date: '07.12.2025',
-          time: '10:00'
-        },
-        {
-          id: Date.now() + 101,
-          petId: 2,
-          type: 'vet',
-          title: 'Визит к ветеринару',
-          date: '22.12.2025',
-          time: '12:00'
-        },
-        {
-          id: Date.now() + 102,
-          petId: 1,
-          type: 'vaccination',
-          title: 'Плановая вакцинация',
-          date: '05.01.2026'
-        }
-      ];
       
       demoReminders.forEach(reminder => {
         if (this._model.addReminder) {
@@ -348,102 +280,61 @@ _getDateOffset(days) {
     stats.render(this._container);
     this._components.push(stats);
   }
+_renderCareLog() {
+  const careLogHTML = `
+    <section id="care-log" class="container section">
+      <div class="section-header">
+        <h2>Журнал ухода</h2>
+        <p>Отслеживайте все процедуры по уходу за питомцами</p>
+      </div>
 
-  _renderCareLog() {
-    const careLogHTML = `
-      <section id="care-log" class="container section">
-        <div class="section-header">
-          <h2>Журнал ухода</h2>
-          <p>Отслеживайте все процедуры по уходу за питомцами</p>
+      <div class="tabs-container">
+        <input type="radio" id="tab-feeding" name="care-tabs" checked class="tab">
+        <input type="radio" id="tab-walking" name="care-tabs" class="tab">
+        <input type="radio" id="tab-procedures" name="care-tabs" class="tab">
+        
+        <div class="tabs">
+          <label for="tab-feeding" class="tab-label">Кормление</label>
+          <label for="tab-walking" class="tab-label">Прогулки</label>
+          <label for="tab-procedures" class="tab-label">Процедуры</label>
         </div>
 
-        <div class="tabs-container">
-          <input type="radio" id="tab-feeding" name="care-tabs" checked class="tab">
-          <input type="radio" id="tab-walking" name="care-tabs" class="tab">
-          <input type="radio" id="tab-procedures" name="care-tabs" class="tab">
-          <div class="tabs">
-            <label for="tab-feeding" class="tab-label">Кормление</label>
-            <label for="tab-walking" class="tab-label">Прогулки</label>
-            <label for="tab-procedures" class="tab-label">Процедуры</label>
+        <div id="content-feeding" class="tab-content">
+          <div class="week-header">Текущая неделя</div>
+          <div class="action-buttons">
+            <button class="add-pet-btn" data-action="feeding"><i class="fas fa-utensils"></i> Отметить кормление</button>
           </div>
-
-          <div id="content-feeding" class="tab-content">
-            <div class="week-header">Текущая неделя</div>
-            <div class="action-buttons">
-              <button class="add-pet-btn" data-action="feeding"><i class="fas fa-utensils"></i> Отметить кормление</button>
-            </div>
-            <div class="care-days" id="feeding-activities"></div>
-          </div>
-
-          <div id="content-walking" class="tab-content">
-            <div class="week-header">Текущая неделя</div>
-            <div class="action-buttons">
-              <button class="add-pet-btn walk-btn" data-action="walk"><i class="fas fa-walking"></i> Отметить прогулку</button>
-            </div>
-            <div class="care-days" id="walking-activities"></div>
-          </div>
-
-          <div id="content-procedures" class="tab-content">
-            <div class="week-header">Текущая неделя</div>
-            <div class="action-buttons">
-              <button class="add-pet-btn" data-action="procedure" style="background: var(--medical-blue);"><i class="fas fa-plus"></i> Добавить процедуру</button>
-            </div>
-            <div class="procedures-list" id="procedures-list"></div>
-          </div>
-        </div>
-      </section>
-    `;
-    const sectionElement = document.createElement('div');
-    sectionElement.innerHTML = careLogHTML;
-    this._container.appendChild(sectionElement.firstElementChild);
-    this._renderCareLogContent();
-  }
-
-  _renderPhotoGrowth() {
-    const photoGrowthHTML = `
-      <section id="photos" class="container section">
-        <div class="section-header">
-          <h2>Фото и рост</h2>
-          <p>Отслеживайте рост и развитие ваших питомцев</p>
+          <div class="care-days" id="feeding-activities"></div>
         </div>
 
-        <div class="pet-selector-container">
-          <input type="radio" id="pet-buddy" name="pet-select" class="pet-select">
-          <input type="radio" id="pet-lulu" name="pet-select" checked class="pet-select">
-          <input type="radio" id="pet-caramel" name="pet-select" class="pet-select">
-
-          <div class="pet-selector">
-            <label for="pet-buddy" class="pet-label">Бадди</label>
-            <label for="pet-lulu" class="pet-label">Лулу</label>
-            <label for="pet-caramel" class="pet-label">Карамелька</label>
+        <div id="content-walking" class="tab-content">
+          <div class="week-header">Текущая неделя</div>
+          <div class="action-buttons">
+            <button class="add-pet-btn walk-btn" data-action="walk"><i class="fas fa-walking"></i> Отметить прогулку</button>
           </div>
-
-          <div class="add-photo-section">
-            <button class="add-pet-btn" data-action="photo"><i class="fas fa-camera"></i> Добавить фото и замеры</button>
-          </div>
-
-          <div id="content-buddy" class="pet-content">
-            <div class="current-pet"><div class="current-pet-info"><h3>Бадди</h3><p>Лабрадор • 3 года</p></div></div>
-            <div class="photos-growth-container"><div class="photos-grid" id="buddy-photos"></div></div>
-          </div>
-
-          <div id="content-lulu" class="pet-content">
-            <div class="current-pet"><div class="current-pet-info"><h3>Лулу</h3><p>Беспородная кошка • 2 года</p></div></div>
-            <div class="photos-growth-container"><div class="photos-grid" id="lulu-photos"></div></div>
-          </div>
-
-          <div id="content-caramel" class="pet-content">
-            <div class="current-pet"><div class="current-pet-info"><h3>Карамелька</h3><p>Карликовый кролик • 1 год</p></div></div>
-            <div class="photos-growth-container"><div class="photos-grid" id="caramel-photos"></div></div>
-          </div>
+          <div class="care-days" id="walking-activities"></div>
         </div>
-      </section>
-    `;
-    const sectionElement = document.createElement('div');
-    sectionElement.innerHTML = photoGrowthHTML;
-    this._container.appendChild(sectionElement.firstElementChild);
-    this._renderPhotoGrowthContent();
-  }
+
+        <div id="content-procedures" class="tab-content">
+          <div class="week-header">Текущая неделя</div>
+          <div class="action-buttons">
+            <button class="add-pet-btn" data-action="procedure" style="background: var(--medical-blue);"><i class="fas fa-plus"></i> Добавить процедуру</button>
+          </div>
+          <div class="procedures-list" id="procedures-list"></div>
+        </div>
+      </div>
+    </section>
+  `;
+  
+  const sectionElement = document.createElement('div');
+  sectionElement.innerHTML = careLogHTML;
+  this._container.appendChild(sectionElement.firstElementChild);
+  this._renderCareLogContent();
+}
+
+
+
+
 
   _renderCalendar() {
   try {
@@ -513,40 +404,56 @@ _getDateOffset(days) {
       this._petCards.push(petCard);
     });
   }
+  _isWithinNextWeek(dateStr) {
+  if (!dateStr) return false;
 
-  _renderReminders() {
+  const [day, month, year] = dateStr.split('.').map(Number);
+  const reminderDate = new Date(year, month - 1, day);
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const weekLater = new Date();
+  weekLater.setDate(today.getDate() + 7);
+  weekLater.setHours(23, 59, 59, 999);
+
+  return reminderDate >= today && reminderDate <= weekLater;
+}
+
+_renderReminders() {
   const remindersGrid = this._container.querySelector('#reminders-grid');
   if (!remindersGrid) return;
+
+  const activities = this._model.getActivities ? this._model.getActivities() : [];
   
-  const reminders = this._model.getReminders() || [];
-  
-  if (reminders.length === 0) {
-    remindersGrid.innerHTML = `<div style="text-align:center;padding:20px"><p>Нет активных напоминаний</p></div>`;
+  // Фильтруем только type="procedure" и даты на ближайшую неделю
+  const upcoming = activities.filter(act => 
+    act.type === 'procedure' && this._isWithinNextWeek(act.date)
+  );
+
+  if (upcoming.length === 0) {
+    remindersGrid.innerHTML = `<div style="text-align:center;padding:20px"><p>Нет активных напоминаний на ближайшую неделю</p></div>`;
     return;
   }
-  
-  const sorted = reminders.slice().sort((a,b) => {
+
+  // Сортируем по дате
+  const sorted = upcoming.slice().sort((a, b) => {
     const da = this._ddmmyyyyToDate(this._normalizeToDDMMYYYY(a.date)) || new Date(0);
     const db = this._ddmmyyyyToDate(this._normalizeToDDMMYYYY(b.date)) || new Date(0);
     return da - db;
   });
-  
-  // ИСПРАВЛЕННЫЙ КОД - получаем имя питомца по ID
+
   remindersGrid.innerHTML = sorted.map(reminder => {
     const petName = this._getPetName(reminder.petId);
-    
+
     return `
       <div class="reminder-card">
         <div class="reminder-icon">
-          <i class="fas ${reminder.type === 'vaccination' ? 'fa-syringe' : 
-                          reminder.type === 'vet' ? 'fa-user-md' : 
-                          reminder.type === 'hygiene' ? 'fa-scissors' :
-                          reminder.type === 'procedure' ? 'fa-notes-medical' : 
-                          'fa-calendar-alt'}"></i>
+          <i class="fas fa-notes-medical"></i>
         </div>
         <div class="reminder-content">
           <h3>${reminder.title}</h3>
-          <p>${petName}</p> <!-- Вместо "Питомец" показываем имя -->
+          <p>${petName}</p>
           <div class="reminder-date">
             <i class="fas fa-calendar-alt"></i>
             ${this._normalizeToDDMMYYYY(reminder.date) || reminder.date}${reminder.time ? `, ${reminder.time}` : ''}
@@ -556,6 +463,9 @@ _getDateOffset(days) {
     `;
   }).join('');
 }
+
+
+
 
   _renderCareLogContent() {
     this._renderFeedingActivities();
@@ -620,121 +530,161 @@ _getDateOffset(days) {
     `).join('');
   }
 
-
-  _renderWalkingActivities() {
-    const container = this._container.querySelector('#walking-activities');
-    if (!container) return;
-    
-    const walkingActivities = (this._model.getActivities() || []).filter(a => a.type === ActivityTypes.WALKING && this._isInCurrentWeek(a.date));
-    
-    if (walkingActivities.length === 0) {
-      container.innerHTML = `<div class="empty-day"><p>Нет записей о прогулках за текущую неделю</p></div>`;
-      return;
-    }
-    
-    const activitiesByDay = this._groupActivitiesByDay(walkingActivities);
-    
-    container.innerHTML = Object.entries(activitiesByDay).map(([date, activities]) => `
-      <div class="care-day">
-        <div class="day-header">
-          <div class="day-title">${this._getDayOfWeek(date)}</div>
-          <div class="day-date">${date}</div>
-        </div>
-        <div class="care-activities">
-          ${activities.map(activity => {
-            let time = '';
-            if (activity.time && activity.time.includes('T')) {
-              const dateObj = new Date(activity.time);
-              if (!isNaN(dateObj.getTime())) {
-                time = dateObj.toLocaleTimeString('ru-RU', {hour:'2-digit',minute:'2-digit'});
-              } else {
-                time = activity.time;
-              }
-            } else if (activity.time) {
+_renderWalkingActivities() {
+  const container = this._container.querySelector('#walking-activities');
+  if (!container) return;
+  
+  const walkingActivities = (this._model.getActivities() || []).filter(a => a.type === ActivityTypes.WALKING && this._isInCurrentWeek(a.date));
+  
+  if (walkingActivities.length === 0) {
+    container.innerHTML = `<div class="empty-day"><p>Нет записей о прогулках за текущую неделю</p></div>`;
+    return;
+  }
+  
+  const activitiesByDay = this._groupActivitiesByDay(walkingActivities);
+  
+  // СОРТИРУЕМ дни недели в правильном порядке (понедельник-воскресенье)
+  const sortedDays = this._sortDaysByWeekOrder(Object.entries(activitiesByDay));
+  
+  container.innerHTML = sortedDays.map(([date, activities]) => `
+    <div class="care-day">
+      <div class="day-header">
+        <div class="day-title">${this._getDayOfWeek(date)}</div>
+        <div class="day-date">${date}</div>
+      </div>
+      <div class="care-activities">
+        ${activities.map(activity => {
+          let time = '';
+          if (activity.time && activity.time.includes('T')) {
+            const dateObj = new Date(activity.time);
+            if (!isNaN(dateObj.getTime())) {
+              time = dateObj.toLocaleTimeString('ru-RU', {hour:'2-digit',minute:'2-digit'});
+            } else {
               time = activity.time;
             }
+          } else if (activity.time) {
+            time = activity.time;
+          }
 
-            const details = [
-              activity.duration ? `${activity.duration} минут` : '',
-              activity.distance ? `${activity.distance} км` : ''
-            ].filter(Boolean).join(' • ');
-            
-            const title = activity.title || 'Прогулка';
+          const details = [
+            activity.duration ? `${activity.duration} минут` : '',
+            activity.distance ? `${activity.distance} км` : ''
+          ].filter(Boolean).join(' • ');
+          
+          const title = activity.title || 'Прогулка';
 
-            return `
-              <div class="care-activity" data-activity-id="${activity.id}">
-                <div class="activity-icon" style="background: var(--green-yellow);">
-                  <i class="fas fa-walking"></i>
-                </div>
-                <div class="activity-content">
-                  <div class="activity-title">${title}</div>
-                  <div class="activity-details">${time ? `${time} • ` : ''}${details}</div>
-                  <span class="activity-pet">${this._getPetName(activity.petId)}</span>
-                  <div class="activity-actions">
-                    <button class="edit-activity-btn" data-action="edit-activity" data-id="${activity.id}"><i class="fas fa-edit"></i></button>
-                    <button class="delete-activity-btn" data-action="delete-activity" data-id="${activity.id}"><i class="fas fa-trash"></i></button>
-                  </div>
+          return `
+            <div class="care-activity" data-activity-id="${activity.id}">
+              <div class="activity-icon" style="background: var(--green-yellow);">
+                <i class="fas fa-walking"></i>
+              </div>
+              <div class="activity-content">
+                <div class="activity-title">${title}</div>
+                <div class="activity-details">${time ? `${time} • ` : ''}${details}</div>
+                <span class="activity-pet">${this._getPetName(activity.petId)}</span>
+                <div class="activity-actions">
+                  <button class="edit-activity-btn" data-action="edit-activity" data-id="${activity.id}"><i class="fas fa-edit"></i></button>
+                  <button class="delete-activity-btn" data-action="delete-activity" data-id="${activity.id}"><i class="fas fa-trash"></i></button>
                 </div>
               </div>
-            `;
-          }).join('')}
-        </div>
+            </div>
+          `;
+        }).join('')}
       </div>
-    `).join('');
+    </div>
+  `).join('');
+}
+
+// Добавьте этот вспомогательный метод для сортировки дней
+_sortDaysByWeekOrder(daysArray) {
+  // Дни недели в правильном порядке (0=воскресенье, 1=понедельник, ...)
+  // Но нам нужен понедельник-воскресенье
+  const dayOrder = [1, 2, 3, 4, 5, 6, 0]; // Пн, Вт, Ср, Чт, Пт, Сб, Вс
+  
+  return daysArray.sort((a, b) => {
+    const dateA = this._ddmmyyyyToDate(a[0]);
+    const dateB = this._ddmmyyyyToDate(b[0]);
+    
+    if (!dateA || !dateB) return 0;
+    
+    const dayOfWeekA = dateA.getDay(); // 0=воскресенье, 1=понедельник, ...
+    const dayOfWeekB = dateB.getDay();
+    
+    // Сортируем по порядку дней недели
+    return dayOrder.indexOf(dayOfWeekA) - dayOrder.indexOf(dayOfWeekB);
+  });
+}
+_renderProceduresList() {
+  const container = this._container.querySelector('#procedures-list');
+  if (!container) return;
+  
+  const allProcedures = [
+    ...(this._model.getActivities() || []).filter(a => a.type === ActivityTypes.PROCEDURE),
+    ...(this._model.getReminders() || []).filter(r =>
+      ['vet', 'vaccination', 'hygiene', 'procedure', 'medical', 'health', 'grooming'].includes(r.type)
+    )
+  ];
+
+  const currentWeekProcedures = allProcedures.filter(item => {
+    const date = item.date || item.scheduledDate;
+    return this._isInCurrentWeek(this._normalizeToDDMMYYYY(date));
+  });
+
+  if (currentWeekProcedures.length === 0) {
+    container.innerHTML = '<p class="no-data">Нет записей о процедурах за текущую неделю</p>';
+    return;
   }
 
-  _renderProceduresList() {
-    const container = this._container.querySelector('#procedures-list');
-    if (!container) return;
-    
-    // Получаем и процедуры, и напоминания (ветеринарные события)
-    const allProcedures = [
-      ...(this._model.getActivities() || []).filter(a => a.type === ActivityTypes.PROCEDURE),
-      ...(this._model.getReminders() || []).filter(r => ['vet', 'vaccination', 'hygiene', 'procedure', 'medical', 'health', 'grooming'].includes(r.type))
-    ];
-    
-    const currentWeekProcedures = allProcedures.filter(item => {
-      const date = item.date || item.scheduledDate;
-      return this._isInCurrentWeek(this._normalizeToDDMMYYYY(date));
-    });
-    
-    if (currentWeekProcedures.length === 0) {
-      container.innerHTML = '<p class="no-data">Нет записей о процедурах за текущую неделю</p>';
-      return;
-    }
-    
-    const grouped = this._groupActivitiesByDay(currentWeekProcedures);
-    container.innerHTML = Object.entries(grouped).map(([date, items]) => `
-      <div class="care-day">
-        <div class="day-header">
-          <div class="day-title">${this._getDayOfWeek(date)}</div>
-          <div class="day-date">${date}</div>
-        </div>
-        <div class="care-activities">
-          ${items.map(item => {
-            const isReminder = item.id && item.id >= 200; // напоминания имеют ID >= 200
-            const itemId = item.id;
-            const itemType = isReminder ? 'reminder' : 'activity';
-            
-            return `
+  const grouped = this._groupActivitiesByDay(currentWeekProcedures);
+  container.innerHTML = Object.entries(grouped).map(([date, items]) => `
+    <div class="care-day">
+      <div class="day-header">
+        <div class="day-title">${this._getDayOfWeek(date)}</div>
+        <div class="day-date">${date}</div>
+      </div>
+      <div class="care-activities">
+        ${items.map(item => {
+          const isReminder = item.id && item.id >= 200;
+          const itemId = item.id;
+          const itemType = isReminder ? 'reminder' : 'activity';
+
+          return `
               <div class="care-activity" data-${itemType}-id="${itemId}">
                 <div class="activity-icon">${this._getProcedureIcon(item.type)}</div>
                 <div class="activity-content">
+                  
                   <div class="activity-title">${item.title || 'Процедура'}</div>
-                  <div class="activity-details">${item.description || ''}</div>
-                  <span class="activity-pet">${this._getPetName(item.petId)}</span>
-                  <div class="activity-actions">
-                    <button class="edit-activity-btn" data-action="edit-${itemType}" data-id="${itemId}"><i class="fas fa-edit"></i></button>
-                    <button class="delete-activity-btn" data-action="delete-${itemType}" data-id="${itemId}"><i class="fas fa-trash"></i></button>
+                  
+                  <div class="activity-details">
+                    ${item.description || ''}
                   </div>
+
+                  ${item.time ? `<div class="activity-time"> ${item.time}</div>` : ''}
+
+                  <span class="activity-pet">${this._getPetName(item.petId)}</span>
+
+                  <div class="activity-actions">
+                    <button class="edit-activity-btn" 
+                            data-action="${isReminder ? 'edit-reminder' : 'edit-activity'}" 
+                            data-id="${itemId}">
+                      <i class="fas fa-edit"></i>
+                    </button>
+                    <button class="delete-activity-btn" 
+                            data-action="${isReminder ? 'delete-reminder' : 'delete-activity'}" 
+                            data-id="${itemId}">
+                      <i class="fas fa-trash"></i>
+                    </button>
+                  </div>
+
                 </div>
               </div>
             `;
-          }).join('')}
-        </div>
+        }).join('')}
       </div>
-    `).join('');
-  }
+    </div>
+  `).join('');
+}
+
 
   _getProcedureIcon(type) {
     switch(type) {
@@ -745,339 +695,202 @@ _getDateOffset(days) {
     }
   }
 
-  /* ===================== PHOTO: gallery + upload support ===================== */
-_renderPhotoGrowthContent() {
-  
-  // Сначала полностью очищаем ВСЕ контейнеры
-  const containers = ['buddy-photos', 'lulu-photos', 'caramel-photos'];
-  containers.forEach(containerId => {
-    const container = this._container.querySelector(`#${containerId}`);
-    if (container) {
-      container.innerHTML = '';
-    }
-  });
-  
-  // Получаем всех питомцев
-  const pets = this._model.getPets() || [];
-  
-  // Для каждого питомца рендерим фотографии
-  pets.forEach(pet => {
-    this._renderPetPhotos(pet.id);
-  });
-  
-}
-
-_renderPetPhotos(petId) {
-
-  const slug = this._getPetSlug(petId);
-  const containerId = `${slug}-photos`;
-  const container = this._container.querySelector(`#${containerId}`);
-
-  if (!container) {
-    return;
-  }
-
-  const pet = this._model.getPetById ? this._model.getPetById(petId) : null;
-
-  if (!pet) {
-    container.innerHTML = '<div class="no-photos">Питомец не найден</div>';
-    return;
-  }
-
-  if (!pet.photos || pet.photos.length === 0) {
-    container.innerHTML = '<div class="no-photos">Нет добавленных фото</div>';
-    return;
-  }
-
-
-  // Очищаем контейнер перед рендером
-  container.innerHTML = '';
-
-  // Сортируем фото по дате (новые первыми)
-  const sortedPhotos = [...pet.photos].sort((a, b) => {
-    const dateA = this._ddmmyyyyToDate(a.date) || new Date(0);
-    const dateB = this._ddmmyyyyToDate(b.date) || new Date(0);
-    return dateB - dateA;
-  });
-
-  sortedPhotos.forEach((photo, index) => {
-    const photoCard = document.createElement('div');
-    photoCard.className = 'photo-card';
-    photoCard.id = `photo-${petId}-${index}`;
-
-    const petType = pet.type || 'cat';
-    let petIcon = 'cat';
-    if (petType.includes('dog')) petIcon = 'dog';
-    if (petType.includes('rabbit')) petIcon = 'rabbit';
-
-    let imageSrc = photo.src; // новые фото через Data URL
-    if (!imageSrc && photo.fileName) {
-      imageSrc = `styles/images/${photo.fileName}`; // старые фото
-    }
-
-
-
-    photoCard.innerHTML = `
-            <div class="photo-image">
-        ${
-          imageSrc
-            ? `<img src="${imageSrc}" 
-                    alt="Фото ${pet.name}" 
-                    loading="lazy"
-                    onerror="this.onerror=null; this.src='styles/images/no-photo.png';">`
-            : `<div class="photo-placeholder"><i class="fas fa-${petIcon}"></i></div>`
-        }
-      </div>
-
-      <div class="photo-info">
-        <div class="photo-date">${this._normalizeToDDMMYYYY(photo.date) || 'Дата не указана'}</div>
-        <div class="photo-stats">
-          <div>Вес: ${photo.weight || '0'} кг</div>
-          <div>${pet.type === 'dog' ? 'Рост' : 'Длина'}: ${photo.height || '0'} см</div>
-        </div>
-        ${photo.description ? `<div class="photo-description">${photo.description}</div>` : ''}
-      </div>
-    `;
-
-    container.appendChild(photoCard);
-  });
-}
-
-
-
-
-_clearAllPhotos() {
-  
-  // Список всех контейнеров фотографий
-  const photoContainers = [
-    'buddy-photos',
-    'lulu-photos', 
-    'caramel-photos'
-  ];
-  
-  photoContainers.forEach(containerId => {
-    const container = this._container.querySelector(`#${containerId}`);
-    if (container) {
-      container.innerHTML = '';
-    }
-  });
-}
-_handleAddPhoto() {
+_handleAddFeeding() {
   try {
-    const modal = new ModalComponent('photo');
+    const modal = new ModalComponent('feeding', null, this._model);
     
     modal.setOnSubmit(async (formData) => {
+      if (!formData.petId) {
+        alert('Выберите питомца');
+        return;
+      }
+      
+      const petId = parseInt(formData.petId);
+      const dateNormalized = this._normalizeToDDMMYYYY(formData.date || new Date());
+      
+      // Создаем объект активности С ID
+      const newActivity = {
+        // НЕ добавляем id здесь - модель сама его сгенерирует или получит от API
+        type: 'feeding',
+        petId: petId,
+        date: dateNormalized,
+        time: formData.time || '',
+        foodType: formData.foodType,
+        amount: formData.amount ? parseFloat(formData.amount) : null,
+        description: formData.description || '',
+        // Добавляем статус для API
+        status: 'completed'
+      };
+      
+      console.log('📝 Создаем новое кормление:', newActivity);
+      
       try {
-        const petId = parseInt(formData.petId);
+        // ЖДЕМ результат с ID!
+        const addedActivity = await this._model.addActivity(newActivity);
+        console.log('✅ Кормление добавлено (с ID):', addedActivity);
         
-        // Проверяем, что выбран файл
-        const fileInput = document.querySelector('#photoFile');
-        let photoData = null;
-        
-        if (fileInput && fileInput.files.length > 0) {
-          const file = fileInput.files[0];
-          
-          // Читаем файл как Data URL (base64)
-          photoData = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-          });
+        if (!addedActivity || !addedActivity.id) {
+          console.error('❌ Активность добавлена без ID!');
+          alert('Ошибка: активность не получила ID');
+          return;
         }
         
-        // Создаем объект фото
-        const newPhoto = {
-          date: this._normalizeToDDMMYYYY(formData.date),
-          weight: parseFloat(formData.weight) || 0,
-          height: parseInt(formData.height) || 0,
-          description: formData.description || '',
-          src: photoData || ''
-        };
+        // Обновляем интерфейс
+        setTimeout(() => {
+          this._renderCareLogContent();
+          this._updateCalendar();
+          this._showNotification(`Кормление добавлено для ${this._getPetName(petId)}`, 'success');
+        }, 100);
         
-        // Добавляем фото через модель
-        if (this._model.addPetPhoto) {
-          const result = this._model.addPetPhoto(petId, newPhoto);
-          
-          if (result) {
-            // Обновляем отображение
-            this._renderPhotoGrowthContent();
-            
-            // УБРАЛИ УВЕДОМЛЕНИЕ:
-            // this._showNotification('Фото успешно добавлено!', 'success');
-            
-          }
-        } else {
-        }
       } catch (error) {
-        // this._showNotification('Ошибка при добавлении фото', 'error');
+        console.error('❌ Ошибка при добавлении кормления:', error);
+        this._showNotification('Ошибка при добавлении кормления', 'error');
       }
     });
     
+    modal.render(document.body);
+    modal.open();
+    this._modals.push(modal);
+  } catch (e) {
+    console.error('❌ Ошибка при открытии формы кормления:', e);
+  }
+}
+_handleAddWalk() {
+  try {
+    const modal = new ModalComponent('walk', null, this._model);
+
+    modal.setOnSubmit(async (formData) => {
+      console.log('📝 Данные из формы добавления прогулки:', formData); // ДОБАВЬТЕ ЭТУ СТРОКУ
+      
+      if (!formData.petId) {
+        alert("Выберите питомца");
+        return;
+      }
+
+      const petId = String(formData.petId);
+
+      const newActivity = {
+        type: "walking",
+        petId,
+        date: this._normalizeToDDMMYYYY(formData.date),
+        time: formData.time || "",
+        duration: formData.duration ? Number(formData.duration) : null,
+        distance: formData.distance ? Number(formData.distance) : null,
+        title: formData.title || "Прогулка", // Добавляем title
+        description: formData.description || "",
+        status: "completed"
+      };
+
+      console.log('📦 Создаем активность:', newActivity); // И ЭТУ СТРОКУ
+
+      const added = await this._model.addActivity(newActivity);
+
+      if (!added || !added.id) {
+        alert("Ошибка: активность не получила ID!");
+        return;
+      }
+
+      this._renderCareLogContent();
+      this._updateCalendar();
+      
+      this._showNotification(`Прогулка добавлена для ${this._getPetName(petId)}`, 'success');
+    });
+
+    modal.render(document.body);
+    modal.open();
+  } catch (e) {
+    console.error(e);
+  }
+}
+_handleAddProcedure() {
+  try {
+    const modal = new ModalComponent('procedure', null, this._model);
+
+    modal.setOnSubmit(async (formData) => {
+      if (!formData.petId) {
+        alert("Выберите питомца");
+        return;
+      }
+
+      const petId = String(formData.petId);
+
+      const newActivity = {
+        type: "procedure",
+        petId,
+        title: formData.title,
+        description: formData.description || "",
+        date: this._normalizeToDDMMYYYY(formData.date),
+        time: formData.time || "",
+        status: "completed"
+      };
+
+      const added = await this._model.addActivity(newActivity);
+
+      this._renderCareLogContent();
+      this._updateCalendar();
+    });
+
+    modal.render(document.body);
+    modal.open();
+  } catch (e) {
+    console.error(e);
+  }
+}
+_handleAddPhoto() {
+  try {
+    const modal = new ModalComponent('photo', null, this._model);
+
+    modal.setOnSubmit(async (formData) => {
+      try {
+        const petId = parseInt(formData.petId);
+        const pet = await this._model.getPetById(petId);
+        if (!pet) return;
+        const formatDateDDMMYYYY = (isoDate) => {
+          const d = new Date(isoDate);
+          const day = String(d.getDate()).padStart(2, '0');
+          const month = String(d.getMonth() + 1).padStart(2, '0');
+          const year = d.getFullYear();
+          return `${day}.${month}.${year}`;
+        };
+        // Формируем объект фото с локальным путем
+        const newPhoto = {
+          id: Date.now(), // уникальный id
+          fileName: formData.photoFile.name,
+          src: `styles/images/${formData.photoFile.name}`, // локальный путь для отображения
+          date: formatDateDDMMYYYY(formData.date), // форматируем дату
+          weight: formData.weight,
+          height: formData.height,
+          description: formData.description || ''
+        };
+
+        // Добавляем фото к массиву питомца
+        if (!pet.photos) pet.photos = [];
+        pet.photos.push(newPhoto);
+
+        // Обновляем питомца на сервере
+        await this._model.updatePet(petId, pet);
+
+
+
+       
+
+
+        
+      } catch (error) {
+        console.error('Ошибка при добавлении фото:', error);
+        this._showNotification('Ошибка при добавлении фото', 'error');
+      }
+    });
+
     modal.render(document.body);
     modal.open();
     this._modals.push(modal);
   } catch (error) {
-    // this._showNotification('Не удалось открыть форму добавления фото', 'error');
+    console.error('Ошибка при открытии формы фото:', error);
   }
 }
-_getPhotoFileName(petId, index) {
-  const petNames = {
-    1: 'buddy',
-    2: 'lulu', 
-    3: 'caramel'
-  };
-  
-  const petName = petNames[petId] || 'default';
-  
-  // Варианты имен файлов (попробуйте разные паттерны)
-  const possibleNames = [
-    `${petName}-${index + 1}.jpg`,
-    `${petName}${index + 1}.jpg`,
-    `${petName}.jpg`,
-    `${petName}-photo.jpg`,
-    'default-pet.jpg'
-  ];
-  
-  // Проверяем, какие файлы существуют (в реальном приложении можно сделать запрос)
-  return possibleNames[0]; // Начнем с первого варианта
-}
 
-  _readFileAsDataURL(file) {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => resolve('');
-      reader.readAsDataURL(file);
-    });
-  }
 
-  /* ===================== ACTION HANDLERS (add feeding/walk/procedure/etc) ===================== */
-
-  _handleAddFeeding() {
-    try {
-      const modal = new ModalComponent('feeding');
-      modal.setOnSubmit((formData) => {
-        const petId = parseInt(formData.petId);
-        const dateNormalized = this._normalizeToDDMMYYYY(formData.date || formData.time);
-        const newActivity = this._model.addActivity({
-          ...formData,
-          type: 'feeding',
-          petId,
-          date: dateNormalized,
-          description: `${this._getFoodTypeInRussian(formData.foodType)}${formData.amount ? `, ${formData.amount}г` : ''}`
-        });
-        if (newActivity) {
-          this._renderCareLogContent();
-          this._updateCalendar();
-        }
-      });
-      modal.render(document.body);
-      modal.open();
-      this._modals.push(modal);
-    } catch (e) {
-    }
-  }
-
-  _handleAddWalk() {
-    try {
-      const modal = new ModalComponent('walk');
-      modal.setOnSubmit((formData) => {
-        const petId = parseInt(formData.petId);
-        let formattedTime = '';
-        if (formData.time) {
-          const date = new Date(formData.time);
-          if (!isNaN(date.getTime())) formattedTime = date.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
-          else formattedTime = formData.time;
-        }
-        const dateNormalized = this._normalizeToDDMMYYYY(formData.date || formData.time);
-        const newActivity = this._model.addActivity({
-          ...formData,
-          type: 'walking',
-          petId,
-          time: formattedTime,
-          date: dateNormalized,
-          description: `Прогулка: ${formData.duration || ''} мин, ${formData.distance || ''} км`
-        });
-        if (newActivity) {
-          this._showNotification && this._showNotification('Прогулка отмечена!', 'success');
-          this._renderCareLogContent();
-          this._updateCalendar();
-        }
-      });
-      modal.render(document.body);
-      modal.open();
-      this._modals.push(modal);
-    } catch (e) {
-      this._showNotification && this._showNotification('Ошибка при открытии формы прогулки', 'error');
-    }
-  }
-
-  _handleAddProcedure() {
-  try {
-    const modal = new ModalComponent('procedure');
-    modal.setOnSubmit((formData) => {
-      const petId = Number(formData.petId);
-
-      const newReminder = this._model.addReminder({
-        petId,
-        type: 'procedure',
-        title: formData.title,
-        description: formData.description,
-        date: this._normalizeToDDMMYYYY(formData.date),
-        time: formData.time || ''
-      });
-
-      if (newReminder) {
-        this._renderProceduresList();
-        this._updateCalendar();
-        this._renderReminders();
-      }
-    });
-
-    modal.render(document.body);
-    modal.open();
-    this._modals.push(modal);
-  } catch (error) {}
-}
- _updateCalendar(forceUpdate = false) {
-    try {
-      
-      // Находим контейнер календаря
-      const calendarContainer = this._container.querySelector('#calendar-container');
-      if (!calendarContainer) {
-        this._renderCalendar();
-        return;
-      }
-      
-      // Находим компонент календаря среди компонентов
-      const calendarComponent = this._components.find(c => 
-        c && c.constructor && c.constructor.name === 'CalendarComponent'
-      );
-      
-      if (calendarComponent) {
-        // Если у компонента есть метод update, вызываем его
-        if (typeof calendarComponent.update === 'function') {
-          calendarComponent.update();
-        } 
-        // Если есть метод forceUpdate (более агрессивный)
-        else if (typeof calendarComponent.forceUpdate === 'function') {
-          calendarComponent.forceUpdate();
-        }
-        // Если нет метода update, полностью перерисовываем
-        else {
-          calendarContainer.innerHTML = '';
-          calendarComponent.render(calendarContainer);
-        }
-      } else {
-        // Если компонент не найден, создаем новый
-        this._renderCalendar();
-      }
-    } catch (error) {
-      // В случае ошибки полностью перерисовываем секцию календаря
-      this._reRenderCalendarSection();
-    }
-  }
   _reRenderCalendarSection() {
     try {
       
@@ -1111,57 +924,42 @@ _getPhotoFileName(petId, index) {
 
 
 
-  
-
   _handleAddVaccination() {
-    try {
-      const modal = new ModalComponent('vaccination');
-      modal.setOnSubmit((formData) => {
-        const petId = parseInt(formData.petId);
-        const newReminder = this._model.addReminder({
-          petId,
-          type: 'vaccination',
-          title: formData.title || `Вакцинация ${this._getPetName(petId)}`,
-          description: formData.description,
-          date: this._normalizeToDDMMYYYY(formData.date),
-          time: formData.time || ''
-        });
-        if (newReminder) {
-          this._renderReminders();
-          this._renderProceduresList();
-          this._updateCalendar();
-        }
-      });
-      modal.render(document.body);
-      modal.open();
-      this._modals.push(modal);
-    } catch (e) { console.error(e); }
-  }
+  try {
+    const modal = new ModalComponent('vaccination', null, this._model);
 
-  _handleAddHygiene() {
-    try {
-      const modal = new ModalComponent('hygiene');
-      modal.setOnSubmit((formData) => {
-        const petId = parseInt(formData.petId);
-        const newReminder = this._model.addReminder({
-          petId,
-          type: 'hygiene',
-          title: formData.title || `Гигиена ${this._getPetName(petId)}`,
-          description: formData.description,
-          date: this._normalizeToDDMMYYYY(formData.date),
-          time: formData.time || ''
-        });
-        if (newReminder) {
-          this._renderReminders();
-          this._renderProceduresList();
-          this._updateCalendar();
-        }
-      });
-      modal.render(document.body);
-      modal.open();
-      this._modals.push(modal);
-    } catch (e) { console.error(e); }
+    modal.setOnSubmit(async (formData) => {
+      if (!formData.petId) {
+        alert("Выберите питомца");
+        return;
+      }
+
+      const petId = String(formData.petId);
+
+      const newActivity = {
+        type: "vaccination",
+        petId,
+        title: formData.title || "Вакцинация",
+        description: formData.description || "",
+        date: this._normalizeToDDMMYYYY(formData.date),
+        time: formData.time || "",
+        status: "completed"
+      };
+
+      await this._model.addActivity(newActivity);
+
+      this._renderCareLogContent();
+      this._updateCalendar();
+    });
+
+    modal.render(document.body);
+    modal.open();
+  } catch (e) {
+    console.error(e);
   }
+}
+
+
 _clearPhotoGalleries() {
   
   // Очищаем все контейнеры фотографий
@@ -1177,25 +975,24 @@ _clearPhotoGalleries() {
 
 
  _bindModelEvents() {
-    this._model.addObserver('petAdded', () => { 
-      this._renderPets(); 
-      this._clearPhotoGalleries();
-      this._renderPhotoGrowthContent(); 
-      this._updateStats(); 
-    });
-    
-    this._model.addObserver('petUpdated', () => { 
-      this._renderPets(); 
-      this._clearPhotoGalleries();
-      this._renderPhotoGrowthContent(); 
-      this._updateStats(); 
-    });
-    
-    this._model.addObserver('petDeleted', () => { 
-      this._renderPets(); 
-      this._clearPhotoGalleries();
-      this._updateStats(); 
-    });
+  this._model.addObserver('petAdded', () => { 
+    this._renderPets(); 
+    if (this._photoGrowthComponent) this._photoGrowthComponent.refreshWithoutResetting();
+    this._updateStats(); 
+  });
+
+  this._model.addObserver('petUpdated', () => { 
+    this._renderPets(); 
+    if (this._photoGrowthComponent) this._photoGrowthComponent.refreshWithoutResetting();
+    this._updateStats(); 
+  });
+
+  this._model.addObserver('petDeleted', () => { 
+    this._renderPets(); 
+    if (this._photoGrowthComponent) this._photoGrowthComponent.refreshWithoutResetting();
+    this._updateStats(); 
+  });
+
     
     this._model.addObserver('activityAdded', () => { 
       this._renderCareLogContent(); 
@@ -1229,315 +1026,355 @@ _clearPhotoGalleries() {
       this._updateCalendar(); 
       this._renderReminders(); 
     });
+      this._model.addObserver("dataLoaded", () => {
+        if (this._photoGrowthComponent) {
+            this._photoGrowthComponent.updatePets();
+        }
+    });
+
+
     
-    this._model.addObserver('photoAdded', () => { 
-      this._clearPhotoGalleries();
-      this._renderPhotoGrowthContent(); 
+    
+    this._model.addObserver('photoAdded', (photoData) => { 
+      if (this._photoGrowthComponent) {
+        // Передаем информацию о том, для какого питомца добавлено фото
+        this._photoGrowthComponent.handlePhotoAdded(photoData);
+      }
     });
-  }
-_bindGlobalEvents() {
-    const addPetButton = this._container.querySelector('#add-pet-button');
-    if (addPetButton) addPetButton.addEventListener('click', (e) => { e.preventDefault(); this._handleAddPet(); });
 
-    // Делегированная обработка действий
-    this._container.addEventListener('click', (e) => {
-      const actionElement = e.target.closest('[data-action]');
-      if (!actionElement) return;
-      
-      const action = actionElement.dataset.action;
-      const id = actionElement.dataset.id;
-      
-      if (!action) return;
+  }_bindGlobalEvents() {
+  // 1. Обработчик для кнопки добавления питомца
+  const addPetButton = this._container.querySelector('#add-pet-button');
+  if (addPetButton) {
+    addPetButton.addEventListener('click', (e) => {
       e.preventDefault();
-      
-      switch(action) {
-        case 'feeding':
-          this._handleAddFeeding();
-          break;
-        case 'walk':
-          this._handleAddWalk();
-          break;
-        case 'photo':
-          this._handleAddPhoto();
-          break;
-        case 'procedure':
-          this._handleAddProcedure();
-          break;
-        case 'reminder':
-          this._handleAddVaccination();
-          break;
-        case 'edit-activity':
-          this._handleEditActivity(id);
-          break;
-        case 'edit-reminder':
-          this._handleEditReminder(id);
-          break;
-        case 'delete-activity':
-          this._handleDeleteActivity(id);
-          break;
-        case 'delete-reminder':
-          this._handleDeleteReminder(id);
-          break;
-        default:
-          break;
+      this._handleAddPet();
+    });
+  }
+
+  // 2. ОДИН обработчик для ВСЕХ действий
+  this._container.addEventListener('click', (e) => {
+    const target = e.target;
+    
+    // Ищем элемент с data-action
+    const actionElement = target.closest('[data-action]');
+    if (!actionElement) {
+      // Если нет data-action, проверяем специальные классы
+      if (target.classList.contains('add-pet-btn') || 
+          target.closest('.add-pet-btn')) {
+        const btn = target.classList.contains('add-pet-btn') ? target : target.closest('.add-pet-btn');
+        let action = btn.dataset.action;
+        
+        // Если нет data-action, определяем по тексту
+        if (!action) {
+          if (btn.textContent.includes('кормление')) action = 'feeding';
+          else if (btn.textContent.includes('прогулку')) action = 'walk';
+          else if (btn.textContent.includes('процедуру')) action = 'procedure';
+          else if (btn.textContent.includes('фото')) action = 'photo';
+          else return; // Неизвестная кнопка
+        }
+        
+        e.preventDefault();
+        e.stopPropagation();
+        
+        switch (action) {
+          case 'feeding': this._handleAddFeeding(); break;
+          case 'walk': this._handleAddWalk(); break;
+          case 'procedure': this._handleAddProcedure(); break;
+          case 'photo': this._handleAddPhoto(); break;
+        }
+        return;
+      }
+      return; // Не нашли элемент для обработки
+    }
+    
+    // Если нашли элемент с data-action
+    const action = actionElement.dataset.action;
+    const id = actionElement.dataset.id;
+    
+    if (!action) return;
+    
+    e.preventDefault();
+    e.stopPropagation();
+    
+    // Обработка действий
+    switch (action) {
+      case 'feeding':
+        this._handleAddFeeding();
+        break;
+      case 'walk':
+        this._handleAddWalk();
+        break;
+      case 'procedure':
+        this._handleAddProcedure();
+        break;
+      case 'vaccination':
+        this._handleAddVaccination();
+        break;
+      case 'edit-activity':
+        this._handleEditActivity(id);
+        break;
+      case 'edit-reminder':
+        this._handleEditReminder(id);
+        break;
+      case 'delete-activity':
+        this._handleDeleteActivity(id);
+        break;
+      case 'delete-reminder':
+        this._handleDeleteReminder(id);
+        break;
+      default:
+        console.warn(`Неизвестное действие: ${action}`);
+        break;
+    }
+  });
+
+  // 3. Обработка переключения табов
+  this._container.addEventListener('change', (e) => {
+    if (e.target.name === 'care-tabs' || e.target.classList.contains('tab')) {
+      setTimeout(() => {
+        this._renderCareLogContent();
+      }, 50);
+    }
+  });
+
+  // 4. Обработка навигации
+  this._bindNavigation();
+}
+_handleEditActivity(activityId) {
+  try {
+    const activities = this._model.getActivities();
+    const activity = activities.find(a => String(a.id) === String(activityId));
+
+    if (!activity) {
+      alert("Активность не найдена!");
+      return;
+    }
+
+    let modalType = "";
+    switch (activity.type) {
+      case "walking": modalType = "walk"; break;
+      case "feeding": modalType = "feeding"; break;
+      case "procedure": modalType = "procedure"; break;
+      case "hygiene": modalType = "hygiene"; break;
+      case "vaccination": modalType = "vaccination"; break;
+      default: modalType = "activity";
+    }
+
+    const modal = new ModalComponent(modalType, { ...activity }, this._model);
+
+    modal.setOnSubmit(async (formData) => {
+      const updated = {
+        ...activity,
+        ...formData,
+        petId: String(formData.petId || activity.petId),
+        date: this._normalizeToDDMMYYYY(formData.date),
+        time: formData.time || activity.time
+      };
+
+      await this._model.updateActivity(activity.id, updated);
+      modal.close();
+
+      // Удаляем закрытую модалку из массива
+      const index = this._modals.indexOf(modal);
+      if (index !== -1) this._modals.splice(index, 1);
+
+      // Берём актуальные данные после обновления
+      const updatedActivity = this._model.getActivities().find(a => a.id === activity.id);
+
+      this._renderCareLogContent();
+      this._updateCalendar(true);
+    });
+
+    modal.render(document.body);
+    modal.open();
+    this._modals.push(modal);
+
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+
+_handleEditReminder(reminderId) {
+  try {
+    const reminders = this._model.getReminders() || [];
+    const reminder = reminders.find(r => r.id === parseInt(reminderId));
+
+    if (!reminder) return;
+
+    let modalType = 'procedure';
+    if (reminder.type === 'vaccination') modalType = 'vaccination';
+    if (reminder.type === 'hygiene') modalType = 'hygiene';
+
+    const modalData = { ...reminder };
+    if (modalData.date && modalData.date.includes('.')) {
+      const parts = modalData.date.split('.');
+      modalData.date = `${parts[2]}-${parts[1]}-${parts[0]}`;
+    }
+
+    const modal = new ModalComponent(modalType, modalData, this._model);
+
+    modal.setOnSubmit((formData) => {
+      try {
+        const updatedData = {
+          ...reminder,
+          ...formData,
+          petId: parseInt(formData.petId || reminder.petId)
+        };
+
+        if (formData.date) {
+          if (formData.date.includes('-')) {
+            const parts = formData.date.split('-');
+            updatedData.date = `${parts[2]}.${parts[1]}.${parts[0]}`;
+          } else {
+            updatedData.date = this._normalizeToDDMMYYYY(formData.date);
+          }
+        }
+
+        if (this._model.updateReminder) {
+          const success = this._model.updateReminder(reminder.id, updatedData);
+          if (success) {
+            modal.close();
+            const index = this._modals.indexOf(modal);
+            if (index !== -1) this._modals.splice(index, 1);
+
+            // Берём актуальные данные после обновления
+            const updatedReminder = this._model.getReminders().find(r => r.id === reminder.id);
+
+            this._renderCareLogContent();
+            this._updateCalendar(true);
+            this._renderReminders();
+          }
+        } else {
+          const index = reminders.findIndex(r => r.id === reminder.id);
+          if (index !== -1) {
+            reminders[index] = updatedData;
+            this._model._notify('reminderUpdated', updatedData);
+            modal.close();
+            const modalIndex = this._modals.indexOf(modal);
+            if (modalIndex !== -1) this._modals.splice(modalIndex, 1);
+
+            this._renderCareLogContent();
+            this._updateCalendar(true);
+            this._renderReminders();
+          }
+        }
+
+      } catch (error) {
+        console.error(error);
       }
     });
 
-    this._bindNavigation();
+    modal.render(document.body);
+    modal.open();
+    this._modals.push(modal);
+
+  } catch (error) {
+    console.error(error);
   }
- _handleEditActivity(activityId) {
-    try {
-      const activities = this._model.getActivities() || [];
-      const activity = activities.find(a => a.id === parseInt(activityId));
-      
-      if (!activity) {
-        return;
-      }
+}
 
-      let modalType = '';
-      let modalData = { ...activity };
-      
-      switch(activity.type) {
-        case ActivityTypes.WALKING:
-          modalType = 'walk';
-          // Преобразуем время для формы, если оно в формате ISO
-          if (modalData.time && modalData.time.includes('T')) {
-            const timeStr = modalData.time;
-            const datePart = timeStr.split('T')[0];
-            const timePart = timeStr.split('T')[1].substring(0, 5);
-            modalData.date = datePart;
-            modalData.time = timePart;
-          }
-          break;
-        case ActivityTypes.FEEDING:
-          modalType = 'feeding';
-          if (modalData.time && modalData.time.includes('T')) {
-            const timeStr = modalData.time;
-            const datePart = timeStr.split('T')[0];
-            const timePart = timeStr.split('T')[1].substring(0, 5);
-            modalData.date = datePart;
-            modalData.time = timePart;
-          }
-          break;
-        case ActivityTypes.PROCEDURE:
-          modalType = 'procedure';
-          break;
-        default:
-          modalType = 'activity';
-      }
+async _handleDeleteActivity(activityIdNum) {
+      activityIdNum = String(activityIdNum); // или Number(...)
 
-      // Преобразуем дату из DD.MM.YYYY в YYYY-MM-DD для input type="date"
-      if (modalData.date && modalData.date.includes('.')) {
-        const parts = modalData.date.split('.');
-        modalData.date = `${parts[2]}-${parts[1]}-${parts[0]}`;
-      }
-
-      const modal = new ModalComponent(modalType, modalData);
-      
-      modal.setOnSubmit((formData) => {
-        try {
-          // Подготавливаем данные для обновления
-          const updatedData = {
-            ...activity,
-            ...formData,
-            petId: parseInt(formData.petId || activity.petId)
-          };
-
-          // Форматируем дату
-          if (formData.date) {
-            if (formData.date.includes('-')) {
-              const parts = formData.date.split('-');
-              updatedData.date = `${parts[2]}.${parts[1]}.${parts[0]}`;
-            } else {
-              updatedData.date = this._normalizeToDDMMYYYY(formData.date);
-            }
-          }
-
-          // Форматируем время (объединяем с датой для ISO строки)
-          if (formData.time) {
-            if (formData.date) {
-              const dateStr = formData.date.includes('-') ? formData.date : 
-                             activity.date.includes('.') ? 
-                             activity.date.split('.').reverse().join('-') : formData.date;
-              updatedData.time = `${dateStr}T${formData.time.padEnd(5, ':00')}`;
-            } else {
-              updatedData.time = formData.time;
-            }
-          }
-
-          // Обновляем через модель
-          if (this._model.updateActivity) {
-            const success = this._model.updateActivity(activity.id, updatedData);
-            
-            if (success) {
-              
-              // Обновляем интерфейс
-              this._renderCareLogContent();
-              this._updateCalendar(true); // Принудительное обновление календаря
-              this._renderReminders();
-            }
-          } else {
-            // Fallback: обновляем напрямую в массиве
-            const index = activities.findIndex(a => a.id === activity.id);
-            if (index !== -1) {
-              activities[index] = updatedData;
-              
-              // Уведомляем об изменении
-              this._model._notify('activityUpdated', updatedData);
-              
-              // Обновляем интерфейс
-              this._renderCareLogContent();
-              this._updateCalendar(true);
-              this._renderReminders();
-              
-            }
-          }
-          
-        } catch (error) {
-        }
-      });
-      
-      modal.render(document.body);
-      modal.open();
-      this._modals.push(modal);
-      
-    } catch (error) {
-    }
+  
+  if (!confirm('Вы уверены, что хотите удалить эту активность?')) {
+    return;
   }
-
-  _handleEditReminder(reminderId) {
-    try {
-      const reminders = this._model.getReminders() || [];
-      const reminder = reminders.find(r => r.id === parseInt(reminderId));
-      
-      if (!reminder) {
-        return;
-      }
-
-      let modalType = 'procedure';
-      if (reminder.type === 'vaccination') modalType = 'vaccination';
-      if (reminder.type === 'hygiene') modalType = 'hygiene';
-
-      // Подготавливаем данные для формы
-      const modalData = { ...reminder };
-      
-      // Преобразуем дату из DD.MM.YYYY в YYYY-MM-DD для input type="date"
-      if (modalData.date && modalData.date.includes('.')) {
-        const parts = modalData.date.split('.');
-        modalData.date = `${parts[2]}-${parts[1]}-${parts[0]}`;
-      }
-
-      const modal = new ModalComponent(modalType, modalData);
-      
-      modal.setOnSubmit((formData) => {
-        try {
-          const updatedData = {
-            ...reminder,
-            ...formData,
-            petId: parseInt(formData.petId || reminder.petId)
-          };
-
-          // Форматируем дату
-          if (formData.date) {
-            if (formData.date.includes('-')) {
-              const parts = formData.date.split('-');
-              updatedData.date = `${parts[2]}.${parts[1]}.${parts[0]}`;
-            } else {
-              updatedData.date = this._normalizeToDDMMYYYY(formData.date);
-            }
-          }
-
-          // Обновляем через модель
-          if (this._model.updateReminder) {
-            const success = this._model.updateReminder(reminder.id, updatedData);
-            
-            if (success) {
-              
-              // Обновляем интерфейс
-              this._renderCareLogContent();
-              this._updateCalendar(true);
-              this._renderReminders();
-            }
-          } else {
-            // Fallback
-            const index = reminders.findIndex(r => r.id === reminder.id);
-            if (index !== -1) {
-              reminders[index] = updatedData;
-              
-              // Уведомляем об изменении
-              this._model._notify('reminderUpdated', updatedData);
-              
-              // Обновляем интерфейс
-              this._renderCareLogContent();
-              this._updateCalendar(true);
-              this._renderReminders();
-              
-            }
-          }
-          
-        } catch (error) {
-        }
-      });
-      
-      modal.render(document.body);
-      modal.open();
-      this._modals.push(modal);
-      
-    } catch (error) {
-    }
+  
+  console.log('Удаляем активность ID:', activityIdNum);
+  
+  // Получаем активность для информации
+  const activities = this._model.getActivities() || [];
+  const activity = activities.find(a => a.id === activityIdNum);
+  
+  if (!activity) {
+    alert('Активность не найдена');
+    return;
   }
+  
+  const petName = this._getPetName(activity.petId);
+  
+  try {
+    // Используем метод модели для удаления
+    let success = false;
+    
+    if (this._model.deleteActivity) {
+      success = await this._model.deleteActivity(String(activityIdNum));
 
-  _handleDeleteActivity(activityId) {
-    try {
-      if (!confirm('Вы уверены, что хотите удалить эту активность?')) {
-        return;
-      }
-
-      const activities = this._model.getActivities() || [];
-      const index = activities.findIndex(a => a.id === parseInt(activityId));
-      
+    } else {
+      // Fallback: удаляем локально
+      const index = activities.findIndex(a => a.id === activityIdNum);
       if (index !== -1) {
-        const deletedActivity = activities.splice(index, 1)[0];
-        
-        // Уведомляем об удалении
-        this._model._notify('activityDeleted', deletedActivity);
-        
-        // Обновляем отображение
-        this._renderCareLogContent();
-        this._updateCalendar();
-        
+        activities.splice(index, 1);
+        this._model._notify('activityDeleted', activity);
+        success = true;
       }
-      
-    } catch (error) {
     }
-  }
-
-  _handleDeleteReminder(reminderId) {
-    try {
-      if (!confirm('Вы уверены, что хотите удалить это напоминание?')) {
-        return;
-      }
-
-      const reminders = this._model.getReminders() || [];
-      const index = reminders.findIndex(r => r.id === parseInt(reminderId));
+    
+    if (success) {
+      console.log('Активность удалена');
       
-      if (index !== -1) {
-        const deletedReminder = reminders.splice(index, 1)[0];
-        
-        // Уведомляем об удалении
-        this._model._notify('reminderDeleted', deletedReminder);
-        
-        // Обновляем отображение
+      // Обновляем интерфейс
+      setTimeout(() => {
         this._renderCareLogContent();
-        this._updateCalendar();
+        this._updateCalendar(true);
+        this._showNotification(`Активность для ${petName} удалена`, 'success');
+      }, 100);
+    } else {
+      
+    }
+    
+  } catch (error) {
+    
+    
+  }
+}
+
+_handleDeleteReminder(reminderId) {
+  const reminderIdNum = parseInt(reminderId);
+  
+  if (!confirm('Вы уверены, что хотите удалить это напоминание?')) {
+    return;
+  }
+  
+  console.log('Удаляем напоминание ID:', reminderIdNum);
+  
+  try {
+    let success = false;
+    
+    if (this._model.deleteReminder) {
+      success = this._model.deleteReminder(reminderIdNum);
+    } else {
+      // Fallback
+      const reminders = this._model.getReminders() || [];
+      const index = reminders.findIndex(r => r.id === reminderIdNum);
+      if (index !== -1) {
+        const deleted = reminders.splice(index, 1)[0];
+        this._model._notify('reminderDeleted', deleted);
+        success = true;
+      }
+    }
+    
+    if (success) {
+      console.log('Напоминание удалено');
+      
+      setTimeout(() => {
+        this._renderCareLogContent();
+        this._updateCalendar(true);
         this._renderReminders();
-        
-      }
-      
-    } catch (error) {
+        this._showNotification('Напоминание удалено', 'success');
+      }, 100);
+    } else {
+      alert('Не удалось удалить напоминание');
     }
+    
+  } catch (error) {
+    console.error('Ошибка при удалении напоминания:', error);
+    alert('Произошла ошибка при удалении');
   }
-
+}
   _bindNavigation() {
     const navLinks = this._container.querySelectorAll('.nav-item');
     navLinks.forEach(link => link.addEventListener('click', (e) => {
@@ -1561,51 +1398,67 @@ _bindGlobalEvents() {
   /* ===================== SMALL HANDLERS: edit/delete/add pet ===================== */
 
   _handleEditPet(pet) {
-    try {
-      const modal = new ModalComponent('edit', pet);
-      modal.setOnSubmit((formData) => {
-        const success = this._model.updatePet(pet.id, formData);
-        if (success) {
-          this._renderPets();
-          this._renderPhotoGrowthContent();
-          this._updateStats();
-        }
-      });
-      modal.render(document.body);
-      modal.open();
-      this._modals.push(modal);
-    } catch (e) { }
-  }
+  try {
+    const modal = new ModalComponent('edit', pet, this._model);
+    modal.setOnSubmit((formData) => {
+      const success = this._model.updatePet(pet.id, formData);
+      if (success) {
+        this._renderPets();
+        if (this._photoGrowthComponent) this._photoGrowthComponent.refreshWithoutResetting();
+        this._updateStats();
+      }
+    });
+    modal.render(document.body);
+    modal.open();
+    this._modals.push(modal);
+  } catch (e) { }
+}
 
   _handleDeletePet(pet) {
-    try {
-      const modal = new ModalComponent('delete', pet);
-      modal.setOnConfirm(() => {
-        const success = this._model.deletePet(pet.id);
-        if (success) { this._renderPets(); this._updateStats(); }
-      });
-      modal.render(document.body);
-      modal.open();
-      this._modals.push(modal);
-    } catch (e) {  }
-  }
+  try {
+    const modal = new ModalComponent('delete', pet, this._model);
 
-  _handleAddPet() {
-    try {
-      const modal = new ModalComponent('add');
-      modal.setOnSubmit((formData) => {
-        if (!formData.name || !formData.type) {
-          this._showNotification && this._showNotification('Заполните обязательные поля: имя и тип животного', 'error');
-          return;
-        }
-        const newPet = this._model.addPet(formData);
-        if (newPet) { this._renderPets(); this._renderPhotoGrowthContent(); this._updateStats(); }
-      });
-      modal.render(document.body);
-      modal.open();
-      this._modals.push(modal);
-    } catch (e) {  }
+    modal.setOnConfirm(() => {
+      // Явно преобразуем ID в строку (или число, в зависимости от того, что ожидает модель)
+      const petId = String(pet.id); // или Number(pet.id) если модель ожидает числа
+      
+      const success = this._model.deletePet(petId);
+      if (success) { 
+        this._renderPets(); 
+        this._updateStats(); 
+      } else {
+        console.error('Не удалось удалить питомца с ID:', petId);
+      }
+    });
+    
+    modal.render(document.body);
+    modal.open();
+    this._modals.push(modal);
+  } catch (e) { 
+    console.error('Ошибка при удалении питомца:', e);
   }
+}
+_handleAddPet() {
+  try {
+    const modal = new ModalComponent('add', null, this._model);
+    modal.setOnSubmit((formData) => {
+      if (!formData.name || !formData.type) {
+        this._showNotification && this._showNotification('Заполните обязательные поля: имя и тип животного', 'error');
+        return;
+      }
+      const newPet = this._model.addPet(formData);
+      if (newPet) { 
+        this._renderPets(); 
+        if (this._photoGrowthComponent) this._photoGrowthComponent.refreshWithoutResetting();
+        this._updateStats(); 
+      }
+    });
+    modal.render(document.body);
+    modal.open();
+    this._modals.push(modal);
+  } catch (e) { }
+}
+  
 
   /* ===================== UTILITIES: grouping / names / stats ===================== */
 

@@ -214,7 +214,7 @@ _createEventElement(event) {
   
   eventDiv.addEventListener('click', (e) => {
     e.stopPropagation();
-    this._showEventDetails(event);
+    
   });
   
   return eventDiv;
@@ -546,22 +546,33 @@ _createEventsListHTML(events) {
   
   return html;
 }
-
 _createEventCardHTML(event) {
   const time = event.time ? `<div class="event-time">${event.time.substring(0, 5)}</div>` : '';
-  const description = event.description ? `<div class="event-description">${event.description}</div>` : '';
   
+  // Не показываем описание для событий типа "walking"
+  const showDescription = event.description && event.type !== 'walking';
+  const description = showDescription ? `<div class="event-description">${event.description}</div>` : '';
+
+  // Корректное отображение названия события
+  let displayTitle = event.title || this._getEventTypeText(event.type);
+
+  // Если кормление, подставляем тип корма на русском
+  if (event.type === 'feeding') {
+    displayTitle = this._getFoodTypeInRussian(event.foodType);
+  }
+
   return `
     <div class="event-card">
       <div class="event-icon ${event.type}">
         <i class="${this._getEventIconClass(event.type)}"></i>
       </div>
       <div class="event-content">
-        <div class="event-title">${event.title || this._getEventTypeText(event.type)}</div>
+        <div class="event-title">${displayTitle}</div>
         ${time}
         ${description}
       </div>
     </div>
   `;
 }
+
 }

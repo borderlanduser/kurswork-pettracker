@@ -906,11 +906,8 @@ main {
   width: 100%;
   
 }
-
-#pet-buddy:checked ~ #content-buddy,
-#pet-lulu:checked ~ #content-lulu,
-#pet-caramel:checked ~ #content-caramel {
-    display: block;
+.pet-content.active {
+  display: block !important;
 }
 
 .current-pet {
@@ -987,19 +984,6 @@ main {
 }
 
 
-.photo-card:hover {
-    box-shadow: 0 8px 24px rgba(0,0,0,0.15);
-    /* transform: none; */ /* Убрать, если хотите полностью отключить движение */
-}
-/* Если фото нет - делаем узкий контейнер */
-.photos-grid:empty {
-    display: none; /* скрываем если нет фото */
-}
-
-/* Для пустого состояния - используем отдельный блок */
-.photos-grid:only-child .photo-card {
-    /* если только одна карточка - будет узкая галерея */
-}
 
 
 
