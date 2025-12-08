@@ -91,17 +91,15 @@ _showError(message) {
 
 _addDemoEvents() {
   try {
-    // Проверяем, есть ли уже активности
+
     const existingActivities = this._model.getActivities ? this._model.getActivities() : [];
     const existingReminders = this._model.getReminders ? this._model.getReminders() : [];
     
     
     
-    // Если данных мало, добавляем демо
+
     if (existingActivities.length < 5) {
-      // Импортируем демо-данные
-      // В реальном коде нужно импортировать из pets.js
-      // Для примера создадим простые демо-данные
+
       
       const today = this._formatDate(new Date());
       const tomorrow = this._formatDate(this._getDateOffset(1));
@@ -739,12 +737,12 @@ _handleAddFeeding() {
         setTimeout(() => {
           this._renderCareLogContent();
           this._updateCalendar();
-          this._showNotification(`Кормление добавлено для ${this._getPetName(petId)}`, 'success');
+          
         }, 100);
         
       } catch (error) {
         console.error('❌ Ошибка при добавлении кормления:', error);
-        this._showNotification('Ошибка при добавлении кормления', 'error');
+       
       }
     });
     
@@ -760,7 +758,7 @@ _handleAddWalk() {
     const modal = new ModalComponent('walk', null, this._model);
 
     modal.setOnSubmit(async (formData) => {
-      console.log('📝 Данные из формы добавления прогулки:', formData); // ДОБАВЬТЕ ЭТУ СТРОКУ
+     
       
       if (!formData.petId) {
         alert("Выберите питомца");
@@ -793,7 +791,7 @@ _handleAddWalk() {
       this._renderCareLogContent();
       this._updateCalendar();
       
-      this._showNotification(`Прогулка добавлена для ${this._getPetName(petId)}`, 'success');
+     
     });
 
     modal.render(document.body);
@@ -878,7 +876,7 @@ _handleAddPhoto() {
         
       } catch (error) {
         console.error('Ошибка при добавлении фото:', error);
-        this._showNotification('Ошибка при добавлении фото', 'error');
+       
       }
     });
 
@@ -972,6 +970,24 @@ _clearPhotoGalleries() {
     }
   });
 }
+_updateAllComponents() {
+  try {
+    // Обновляем все компоненты, которые зависят от данных питомцев:
+    this._renderPets();             // Карточки питомцев
+    this._renderCareLogContent();   // Журнал ухода
+    this._renderReminders();        // Напоминания
+    this._reRenderCalendarSection(); // Календарь
+    this._updateStats();            // Статистика
+    
+    // Обновляем компонент фотографий
+    if (this._photoGrowthComponent && this._photoGrowthComponent.updatePets) {
+      this._photoGrowthComponent.updatePets();
+    }
+    
+  } catch (error) {
+    console.error('Ошибка при обновлении компонентов:', error);
+  }
+}
 
 
  _bindModelEvents() {
@@ -981,10 +997,20 @@ _clearPhotoGalleries() {
     this._updateStats(); 
   });
 
-  this._model.addObserver('petUpdated', () => { 
+  this._model.addObserver('petUpdated', (updatedPet) => { 
     this._renderPets(); 
     if (this._photoGrowthComponent) this._photoGrowthComponent.refreshWithoutResetting();
-    this._updateStats(); 
+    this._updateStats();
+    
+    // ДОБАВЛЯЕМ ОБНОВЛЕНИЕ ДРУГИХ КОМПОНЕНТОВ:
+    this._renderCareLogContent();  // Журнал ухода
+    this._renderReminders();       // Напоминания
+    
+    // Если есть календарь, обновляем его
+    const calendarSection = this._container.querySelector('#calendar');
+    if (calendarSection) {
+      this._reRenderCalendarSection();
+    }
   });
 
   this._model.addObserver('petDeleted', () => { 
@@ -1178,8 +1204,6 @@ _handleEditActivity(activityId) {
       // Удаляем закрытую модалку из массива
       const index = this._modals.indexOf(modal);
       if (index !== -1) this._modals.splice(index, 1);
-
-      // Берём актуальные данные после обновления
       const updatedActivity = this._model.getActivities().find(a => a.id === activity.id);
 
       this._renderCareLogContent();
@@ -1239,7 +1263,6 @@ _handleEditReminder(reminderId) {
             const index = this._modals.indexOf(modal);
             if (index !== -1) this._modals.splice(index, 1);
 
-            // Берём актуальные данные после обновления
             const updatedReminder = this._model.getReminders().find(r => r.id === reminder.id);
 
             this._renderCareLogContent();
@@ -1320,7 +1343,7 @@ async _handleDeleteActivity(activityIdNum) {
       setTimeout(() => {
         this._renderCareLogContent();
         this._updateCalendar(true);
-        this._showNotification(`Активность для ${petName} удалена`, 'success');
+       
       }, 100);
     } else {
       
@@ -1364,7 +1387,7 @@ _handleDeleteReminder(reminderId) {
         this._renderCareLogContent();
         this._updateCalendar(true);
         this._renderReminders();
-        this._showNotification('Напоминание удалено', 'success');
+       
       }, 100);
     } else {
       alert('Не удалось удалить напоминание');
@@ -1397,21 +1420,53 @@ _handleDeleteReminder(reminderId) {
 
   /* ===================== SMALL HANDLERS: edit/delete/add pet ===================== */
 
-  _handleEditPet(pet) {
+ // В PetTrackerPresenter добавьте:
+_updatePhotoComponentWithNewPetName(petId) {
+  if (!this._photoGrowthComponent) return;
+  
+  const updatedPet = this._model.getPetById(petId);
+  if (!updatedPet) return;
+  
+
+  this._photoGrowthComponent.updatePetData(updatedPet);
+  this._photoGrowthComponent.refreshAllPetNames();
+  this._photoGrowthComponent.refreshWithoutResetting();
+}
+// Замените метод _handleEditPet на этот:
+
+_handleEditPet(pet) {
   try {
     const modal = new ModalComponent('edit', pet, this._model);
-    modal.setOnSubmit((formData) => {
-      const success = this._model.updatePet(pet.id, formData);
+    modal.setOnSubmit(async (formData) => {
+      const success = await this._model.updatePet(pet.id, formData);
       if (success) {
         this._renderPets();
-        if (this._photoGrowthComponent) this._photoGrowthComponent.refreshWithoutResetting();
+        
+        // ОБНОВЛЯЕМ КОМПОНЕНТ ФОТО И РОСТА
+        if (this._photoGrowthComponent) {
+          // Получаем обновленного питомца
+          const updatedPet = this._model.getPetById(pet.id);
+          if (updatedPet) {
+            // Просто перерисовываем селектор - это самый надежный способ
+            this._photoGrowthComponent._renderPetSelector();
+          }
+          this._photoGrowthComponent.refreshWithoutResetting();
+        }
+        
         this._updateStats();
+        this._renderCareLogContent();
+        this._renderReminders();
+        this._reRenderCalendarSection();
+        
+        
       }
     });
     modal.render(document.body);
     modal.open();
     this._modals.push(modal);
-  } catch (e) { }
+  } catch (e) { 
+    console.error('Ошибка при редактировании питомца:', e);
+  }
 }
 
   _handleDeletePet(pet) {
@@ -1443,7 +1498,7 @@ _handleAddPet() {
     const modal = new ModalComponent('add', null, this._model);
     modal.setOnSubmit((formData) => {
       if (!formData.name || !formData.type) {
-        this._showNotification && this._showNotification('Заполните обязательные поля: имя и тип животного', 'error');
+        
         return;
       }
       const newPet = this._model.addPet(formData);
@@ -1545,8 +1600,17 @@ _handleAddPet() {
     return d >= monday && d <= sunday;
   }
 
-  /* ===================== CALENDAR WIDGET (sidebar) ===================== */
-
+updatePet(petId, updatedData) {
+  this._model.updatePet(petId, updatedData);
+  
+  // Обновляем все компоненты, которые зависят от данных питомца
+  this._photoGrowthComponent?.update();
+  this._journalComponent?.update();
+  this._remindersComponent?.update();
+  this._calendarComponent?.update();
+  this._statsComponent?.update();
+  this._profilesComponent?.update();
+}
   
 }
   

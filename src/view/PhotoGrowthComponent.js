@@ -57,84 +57,82 @@ export class PhotoGrowthComponent extends AbstractComponent {
   }
 
   _renderPetSelector() {
-    const selectorContainer = this.getElement().querySelector('#pet-selector');
-    const contentsContainer = this.getElement().querySelector('#photo-contents');
+  const selectorContainer = this.getElement().querySelector('#pet-selector');
+  const contentsContainer = this.getElement().querySelector('#photo-contents');
 
-    const availablePets = this._model.getPets() || [];
-    this._pets = availablePets;
+  // Всегда берем свежие данные из модели
+  const availablePets = this._model.getPets() || [];
+  this._pets = availablePets;
 
-    if (!availablePets.length) {
-      selectorContainer.innerHTML = '<p>Нет питомцев</p>';
-      contentsContainer.innerHTML = '';
-      return;
-    }
-
-    // Убедимся, что активный питомец всегда существует
-    const savedActivePet = sessionStorage.getItem('photoActivePetId');
-    if (savedActivePet && availablePets.some(p => String(p.id) === savedActivePet)) {
-      this._activePetId = savedActivePet;
-    } else if (!this._activePetId || !availablePets.some(p => String(p.id) === String(this._activePetId))) {
-      this._activePetId = String(availablePets[0].id);
-    }
-
-    // РЕНДЕР СЕЛЕКТОРА
-    selectorContainer.innerHTML = availablePets.map(pet => `
-      <input type="radio" 
-             name="pet-select" 
-             id="pet-${pet.id}" 
-             class="pet-select"
-             ${String(pet.id) === this._activePetId ? 'checked' : ''}>
-      <label for="pet-${pet.id}" class="pet-label">${pet.name}</label>
-    `).join('');
-
-    // РЕНДЕР КОНТЕНТА для ВСЕХ питомцев сразу
-    contentsContainer.innerHTML = availablePets.map(pet => `
-      <div class="pet-content" id="content-${pet.id}" 
-           style="display:${String(pet.id) === this._activePetId ? 'block' : 'none'}">
-
-        <div class="current-pet">
-          <div class="current-pet-info">
-            <h3>${pet.name}</h3>
-            <p>${pet.breed || 'Порода не указана'} • ${pet.age || '?'} лет</p>
-          </div>
-        </div>
-
-        <div class="photos-growth-container">
-          <div class="photos-grid" id="photos-${pet.id}"></div>
-        </div>
-
-      </div>
-    `).join('');
-
-    // 🔥 НЕМЕДЛЕННАЯ загрузка фото для активного питомца
-    this._renderPetPhotos(this._activePetId);
-
-    // Подключаем обработчики выбора питомца
-    const rootElement = this.getElement();
-    rootElement.querySelectorAll('.pet-select').forEach(radio => {
-      radio.addEventListener('change', () => {
-        const newActiveId = String(radio.id.replace('pet-', ''));
-        
-        // СОХРАНЯЕМ В sessionStorage
-        sessionStorage.setItem('photoActivePetId', newActiveId);
-        
-        // Скрываем все контенты
-        contentsContainer.querySelectorAll('.pet-content').forEach(c => {
-          c.style.display = 'none';
-        });
-        
-        // Показываем выбранный
-        const activeBlock = contentsContainer.querySelector(`#content-${newActiveId}`);
-        if (activeBlock) {
-          activeBlock.style.display = 'block';
-          this._activePetId = newActiveId;
-          
-          // Загружаем фото для выбранного питомца
-          this._renderPetPhotos(newActiveId);
-        }
-      });
-    });
+  if (!availablePets.length) {
+    selectorContainer.innerHTML = '<p>Нет питомцев</p>';
+    contentsContainer.innerHTML = '';
+    return;
   }
+
+  // Убедимся, что активный питомец всегда существует
+  if (!this._activePetId || !availablePets.some(p => String(p.id) === String(this._activePetId))) {
+    this._activePetId = String(availablePets[0].id);
+  }
+
+  // РЕНДЕР СЕЛЕКТОРА С ОБНОВЛЕННЫМИ КЛИЧКАМИ
+  selectorContainer.innerHTML = availablePets.map(pet => `
+    <input type="radio" 
+           name="pet-select" 
+           id="pet-${pet.id}" 
+           class="pet-select"
+           ${String(pet.id) === this._activePetId ? 'checked' : ''}>
+    <label for="pet-${pet.id}" class="pet-label">${pet.name}</label>
+  `).join('');
+
+  // РЕНДЕР КОНТЕНТА с обновленными кличками
+  contentsContainer.innerHTML = availablePets.map(pet => `
+    <div class="pet-content" id="content-${pet.id}" 
+         style="display:${String(pet.id) === this._activePetId ? 'block' : 'none'}">
+
+      <div class="current-pet">
+        <div class="current-pet-info">
+          <h3>${pet.name}</h3>  <!-- Здесь используем актуальное имя -->
+          <p>${pet.breed || 'Порода не указана'} • ${pet.age || '?'} лет</p>
+        </div>
+      </div>
+
+      <div class="photos-growth-container">
+        <div class="photos-grid" id="photos-${pet.id}"></div>
+      </div>
+
+    </div>
+  `).join('');
+
+  // 🔥 НЕМЕДЛЕННАЯ загрузка фото для активного питомца
+  this._renderPetPhotos(this._activePetId);
+
+  // Подключаем обработчики выбора питомца
+  const rootElement = this.getElement();
+  rootElement.querySelectorAll('.pet-select').forEach(radio => {
+    radio.addEventListener('change', () => {
+      const newActiveId = String(radio.id.replace('pet-', ''));
+      
+      // СОХРАНЯЕМ В sessionStorage
+      sessionStorage.setItem('photoActivePetId', newActiveId);
+      
+      // Скрываем все контенты
+      contentsContainer.querySelectorAll('.pet-content').forEach(c => {
+        c.style.display = 'none';
+      });
+      
+      // Показываем выбранный
+      const activeBlock = contentsContainer.querySelector(`#content-${newActiveId}`);
+      if (activeBlock) {
+        activeBlock.style.display = 'block';
+        this._activePetId = newActiveId;
+        
+        // Загружаем фото для выбранного питомца
+        this._renderPetPhotos(newActiveId);
+      }
+    });
+  });
+}
 
   _renderPetPhotos(petId) {
     petId = String(petId);
@@ -250,4 +248,129 @@ export class PhotoGrowthComponent extends AbstractComponent {
       }
     }, 2000);
   }
+  // Добавьте этот метод для обновления имен питомцев при редактировании
+updatePetName(petId, newName) {
+  const selectorContainer = this.getElement().querySelector('#pet-selector');
+  const contentsContainer = this.getElement().querySelector('#photo-contents');
+  
+  if (!selectorContainer || !contentsContainer) return;
+  
+  // Обновляем имя в селекторе
+  const petLabel = selectorContainer.querySelector(`label[for="pet-${petId}"]`);
+  if (petLabel) {
+    petLabel.textContent = newName;
+  }
+  
+  // Обновляем имя в контенте
+  const petContent = contentsContainer.querySelector(`#content-${petId} h3`);
+  if (petContent) {
+    petContent.textContent = newName;
+  }
+}
+
+// Добавьте этот метод для полного обновления при изменении питомца
+updatePetData(updatedPet) {
+  // Обновляем в массиве питомцев
+  const index = this._pets.findIndex(p => String(p.id) === String(updatedPet.id));
+  if (index !== -1) {
+    this._pets[index] = updatedPet;
+  }
+  
+  // Обновляем интерфейс
+  const petId = String(updatedPet.id);
+  
+  // Обновляем селектор
+  const petLabel = this.getElement().querySelector(`label[for="pet-${petId}"]`);
+  if (petLabel) {
+    petLabel.textContent = updatedPet.name;
+  }
+  
+  // Обновляем контент
+  const petContent = this.getElement().querySelector(`#content-${petId} h3`);
+  if (petContent) {
+    petContent.textContent = updatedPet.name;
+  }
+  
+  // Обновляем информацию о породе/возрасте если они изменились
+  const breedInfo = this.getElement().querySelector(`#content-${petId} p`);
+  if (breedInfo) {
+    breedInfo.textContent = `${updatedPet.breed || 'Порода не указана'} • ${updatedPet.age || '?'} лет`;
+  }
+}
+
+// Добавьте этот метод для принудительного обновления всех имен
+refreshAllPetNames() {
+  const availablePets = this._model.getPets() || [];
+  this._pets = availablePets;
+  
+  // Обновляем все имена в селекторе
+  const selectorContainer = this.getElement().querySelector('#pet-selector');
+  if (selectorContainer) {
+    availablePets.forEach(pet => {
+      const petLabel = selectorContainer.querySelector(`label[for="pet-${pet.id}"]`);
+      if (petLabel) {
+        petLabel.textContent = pet.name;
+      }
+    });
+  }
+  
+  // Обновляем все имена в контенте
+  const contentsContainer = this.getElement().querySelector('#photo-contents');
+  if (contentsContainer) {
+    availablePets.forEach(pet => {
+      // Обновляем имя
+      const nameElement = contentsContainer.querySelector(`#content-${pet.id} h3`);
+      if (nameElement) {
+        nameElement.textContent = pet.name;
+      }
+      
+      // Обновляем информацию о породе/возрасте
+      const infoElement = contentsContainer.querySelector(`#content-${pet.id} p`);
+      if (infoElement) {
+        infoElement.textContent = `${pet.breed || 'Порода не указана'} • ${pet.age || '?'} лет`;
+      }
+    });
+  }
+}
+updatePetData(updatedPet) {
+  if (!updatedPet || !this._activePetId) return;
+  
+  // Обновляем в массиве питомцев
+  const index = this._pets.findIndex(p => String(p.id) === String(updatedPet.id));
+  if (index !== -1) {
+    this._pets[index] = updatedPet;
+  }
+  
+  // Обновляем интерфейс
+  const petId = String(updatedPet.id);
+  
+  // Обновляем селектор
+  const petLabel = this.getElement().querySelector(`label[for="pet-${petId}"]`);
+  if (petLabel) {
+    petLabel.textContent = updatedPet.name;
+  }
+  
+  // Обновляем контент
+  const petContent = this.getElement().querySelector(`#content-${petId} h3`);
+  if (petContent) {
+    petContent.textContent = updatedPet.name;
+  }
+  
+  // Обновляем информацию о породе/возрасте если они изменились
+  const breedInfo = this.getElement().querySelector(`#content-${petId} p`);
+  if (breedInfo) {
+    breedInfo.textContent = `${updatedPet.breed || 'Порода не указана'} • ${updatedPet.age || '?'} лет`;
+  }
+  
+  // Обновляем все фотографии (чтобы имя в alt обновилось)
+  this._renderPetPhotos(petId);
+}
+
+// Также добавьте этот простой метод
+refreshAllPetNames() {
+  this._renderPetSelector(); // Просто перерисовываем селектор
+}
+ 
+
+
 }
