@@ -134,48 +134,72 @@ export class PhotoGrowthComponent extends AbstractComponent {
   });
 }
 
-  _renderPetPhotos(petId) {
-    petId = String(petId);
+ _renderPetPhotos(petId) {
+  petId = String(petId);
 
-    const root = this.getElement();
-    const container = root.querySelector(`#photos-${petId}`);
-    if (!container) return;
+  const root = this.getElement();
+  const container = root.querySelector(`#photos-${petId}`);
+  if (!container) return;
 
-    const pet = this._model.getPetById(petId);
-    if (!pet || !pet.photos || !pet.photos.length) {
-      container.innerHTML = '<div class="no-photos">Нет добавленных фото</div>';
-      return;
-    }
-
-    container.innerHTML = '';
-    
-    const sortedPhotos = [...pet.photos].sort(
-      (a, b) => new Date(b.date) - new Date(a.date)
-    );
-
-    sortedPhotos.forEach(photo => {
-      const card = document.createElement('div');
-      card.className = 'photo-card';
-
-      card.innerHTML = `
-        <div class="photo-image">
-          ${photo.src
-            ? `<img src="${photo.src}" alt="${pet.name}" loading="lazy">`
-            : '<div class="photo-placeholder"><i class="fas fa-paw"></i></div>'}
-        </div>
-
-        <div class="photo-info">
-          <div class="photo-date">${photo.date || 'Дата не указана'}</div>
-          <div class="photo-stats">
-            <div>Вес: ${photo.weight || 0} кг</div>
-            <div>Рост: ${photo.height || 0} см</div>
-          </div>
-        </div>
-      `;
-
-      container.appendChild(card);
-    });
+  const pet = this._model.getPetById(petId);
+  if (!pet || !pet.photos || !pet.photos.length) {
+    container.innerHTML = '<div class="no-photos">Нет добавленных фото</div>';
+    return;
   }
+
+  container.innerHTML = '';
+  
+  // 🔥 ДОБАВЛЯЕМ СОРТИРОВКУ ОТ НОВЕЙШЕЙ К СТАРОЙ
+  const sortedPhotos = [...pet.photos].sort((a, b) => {
+    // Преобразуем даты в формат DD.MM.YYYY для сравнения
+    const parseDate = (dateStr) => {
+      if (!dateStr) return new Date(0);
+      
+      // Если дата уже в формате ISO (2025-12-08)
+      if (dateStr.includes('-')) {
+        return new Date(dateStr);
+      }
+      
+      // Если дата в формате DD.MM.YYYY
+      if (dateStr.includes('.')) {
+        const [day, month, year] = dateStr.split('.').map(Number);
+        return new Date(year, month - 1, day);
+      }
+      
+      return new Date(dateStr);
+    };
+    
+    const dateA = parseDate(a.date);
+    const dateB = parseDate(b.date);
+    
+    // Сортируем от новейшей к старой (по убыванию)
+    return dateB - dateA;
+  });
+
+  sortedPhotos.forEach(photo => {
+    const card = document.createElement('div');
+    card.className = 'photo-card';
+
+    card.innerHTML = `
+      <div class="photo-image">
+        ${photo.src
+          ? `<img src="${photo.src}" alt="${pet.name}" loading="lazy">`
+          : '<div class="photo-placeholder"><i class="fas fa-paw"></i></div>'}
+      </div>
+
+      <div class="photo-info">
+        <div class="photo-date">${photo.date || 'Дата не указана'}</div>
+        <div class="photo-stats">
+          <div>Вес: ${photo.weight || 0} кг</div>
+          <div>Рост: ${photo.height || 0} см</div>
+        </div>
+        ${photo.description ? `<div class="photo-description">${photo.description}</div>` : ''}
+      </div>
+    `;
+
+    container.appendChild(card);
+  });
+}
 
   _bindAddPhotoButton() {
     const root = this.getElement();
