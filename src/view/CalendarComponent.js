@@ -64,23 +64,42 @@ export class CalendarComponent extends AbstractComponent {
     // Рендерим дни месяца
     calendarContainer.innerHTML = this._generateCalendarDays();
   }
-}
-_renderEvents() {
-  
+}_renderEvents() {
   const eventsContainer = this._element.querySelector('#calendar-events');
   if (!eventsContainer) return;
   
-  // Получаем все события (активности и напоминания)
-  const allEvents = this._getAllEventsForCurrentMonth();
+  // Получаем список существующих питомцев
+  const existingPetIds = new Set();
+  try {
+    const pets = this._model.getPets ? this._model.getPets() : [];
+    pets.forEach(pet => {
+      if (pet && pet.id) {
+        existingPetIds.add(String(pet.id));
+      }
+    });
+  } catch (e) {
+  }
   
-  if (allEvents.length === 0) {
-    eventsContainer.innerHTML = '<div class="no-events">Нет событий на этот месяц</div>';
+  // Получаем все события и фильтруем по существующим питомцам
+  const allEvents = this._getAllEventsForCurrentMonth();
+  const filteredEvents = allEvents.filter(event => {
+    if (!event.petId) return false;
+    return existingPetIds.has(String(event.petId));
+  });
+  
+  if (filteredEvents.length === 0) {
+    // Удаляем все индикаторы событий, если нет событий для существующих питомцев
+    const dayElements = this._element.querySelectorAll('.calendar-day');
+    dayElements.forEach(dayElement => {
+      const existingIndicators = dayElement.querySelectorAll('.day-events-indicator, .event-icons, .event-count');
+      existingIndicators.forEach(indicator => indicator.remove());
+    });
     return;
   }
   
-  // Группируем события по дням
+  // Группируем отфильтрованные события по дням
   const eventsByDay = {};
-  allEvents.forEach(event => {
+  filteredEvents.forEach(event => {
     const dateStr = event.date || '';
     if (!dateStr) return;
     
@@ -102,7 +121,7 @@ _renderEvents() {
     const dayEvents = eventsByDay[dayNumber];
     
     // Очищаем предыдущие индикаторы событий
-    const existingIndicators = dayElement.querySelectorAll('.day-events-indicator, .event-icons');
+    const existingIndicators = dayElement.querySelectorAll('.day-events-indicator, .event-icons, .event-count');
     existingIndicators.forEach(indicator => indicator.remove());
     
     if (dayEvents && dayEvents.length > 0) {
@@ -146,8 +165,8 @@ _renderEvents() {
       });
     }
   });
-  
 }
+
 _getEventIconClass(eventType) {
   switch(eventType) {
     case 'walking': return 'fas fa-walking event-icon walking';
@@ -384,7 +403,6 @@ _bindEvents() {
     }
   });
 }
-
 _getEventsForDay(dayNumber) {
   const allEvents = this._getAllEventsForCurrentMonth();
   
@@ -408,12 +426,35 @@ _getEventsForDay(dayNumber) {
     const match = dateStr.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
     if (!match) return false;
     
-    const day = parseInt(match[1], 10);
-    return day === dayNumber;
+    const eventDay = parseInt(match[1], 10); // 🔴 Изменил переменную с day на eventDay
+    return eventDay === dayNumber;
   });
-}_showDayEvents(dayNumber, events) {
+}
+_showDayEvents(dayNumber, events) {
   if (!events || events.length === 0) return;
   
+  // Получаем список существующих питомцев
+  const existingPetIds = new Set();
+  try {
+    const pets = this._model.getPets ? this._model.getPets() : [];
+    pets.forEach(pet => {
+      if (pet && pet.id) {
+        existingPetIds.add(String(pet.id));
+      }
+    });
+  } catch (e) {
+  }
+  
+  // 🔴 ФИЛЬТРУЕМ события только для существующих питомцев
+  const filteredEvents = events.filter(event => {
+    if (!event.petId) return false;
+    return existingPetIds.has(String(event.petId));
+  });
+  
+  if (filteredEvents.length === 0) {
+    // Не показываем модальное окно, если нет событий для текущих питомцев
+    return;
+  }
   
   // Удаляем старое модальное окно если есть
   const oldModal = document.querySelector('.day-events-modal');
@@ -479,7 +520,7 @@ _getEventsForDay(dayNumber) {
         ">&times;</button>
       </div>
       <div class="events-list">
-        ${this._createEventsListHTML(events)}
+        ${this._createEventsListHTML(filteredEvents)} <!-- 🔴 Используем отфильтрованные события -->
       </div>
     </div>
   `;

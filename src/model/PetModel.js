@@ -8,7 +8,7 @@ export class PetModel extends Observable {
     this.pets = [];
     this.activities = [];
     this.reminders = [];
-
+    this._selectedPetId = null;
     this._isLoading = false;
     this._apiAvailable = false;
   }
@@ -30,6 +30,7 @@ export class PetModel extends Observable {
 
       if (this._apiAvailable) {
         this.pets = apiPets.map(p => ({ ...p, id: String(p.id) }));
+        if (this.pets.length > 0 && !this._selectedPetId) this._selectedPetId = this.pets[0].id;
         this.activities = apiActivities.map(a => ({
           ...a,
           id: String(a.id),
@@ -56,6 +57,73 @@ export class PetModel extends Observable {
   getPets() {
     return this.pets;
   }
+
+setSelectedPetId(id) {
+  this._selectedPetId = String(id);
+}
+
+getSelectedPetId() {
+  // Если еще ничего не выбрано, берем первого питомца
+  if (!this._selectedPetId && this.pets.length > 0) {
+    this._selectedPetId = String(this.pets[0].id);
+  }
+  return this._selectedPetId;
+}
+getUpcomingProcedures(days = 7) {
+  // 1. Пытаемся найти ID. Проверяем все возможные варианты, где он может лежать
+  let petId = this.selectedPetId || this._selectedPetId;
+
+  // Если переменная пуста, берем ID первого питомца из списка (как запасной вариант)
+  if (!petId && this.pets && this.pets.length > 0) {
+    petId = this.pets[0].id;
+  }
+
+  if (!petId) {
+    console.error('❌ Ошибка: Не удалось определить ID выбранного питомца');
+    return [];
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0); 
+  
+  const end = new Date();
+  end.setDate(today.getDate() + days);
+  end.setHours(23, 59, 59, 999);
+
+  return this.activities.filter(a => {
+    if (!a) return false;
+    
+    // Сверяем ID питомца
+    if (String(a.petId) !== String(petId)) return false;
+
+    // Разрешаем все типы, чтобы ничего не пропало (включая feeding и walking)
+    const type = a.type ? a.type.toLowerCase() : '';
+    const validTypes = ['procedure', 'vaccination', 'hygiene', 'vet', 'medical', 'feeding', 'walking'];
+    
+    if (!validTypes.includes(type)) return false;
+
+    try {
+      let activityDate;
+      // Используем твой способ парсинга из PetModel
+      if (typeof a.date === 'string' && a.date.includes('.')) {
+        const [d, m, y] = a.date.split('.');
+        activityDate = new Date(y, m - 1, d);
+      } else {
+        activityDate = new Date(a.date);
+      }
+      
+      if (isNaN(activityDate.getTime())) return false;
+      
+      activityDate.setHours(0, 0, 0, 0);
+      return activityDate >= today && activityDate <= end;
+    } catch (e) {
+      return false;
+    }
+  }).sort((a, b) => {
+    const parse = (d) => d.includes('.') ? new Date(d.split('.').reverse().join('-')) : new Date(d);
+    return parse(a.date) - parse(b.date);
+  });
+}
 
   getPetById(id) {
     return this.pets.find(p => String(p.id) === String(id));
@@ -114,8 +182,13 @@ export class PetModel extends Observable {
     this._notify("petUpdated", updatedPet);
     return true;
   }
+  
+getSelectedPetId() {
+  
+  return this._selectedPetId || (this.pets.length > 0 ? this.pets[0].id : null);
+}
 
-  async deletePet(id) {
+async deletePet(id) {
     try {
       const idToDelete = String(id);
       const petExists = this.pets.some(pet => String(pet.id) === idToDelete);
@@ -130,10 +203,21 @@ export class PetModel extends Observable {
       }
 
       const initialCount = this.pets.length;
+      
+
       this.pets = this.pets.filter(pet => String(pet.id) !== idToDelete);
 
+    
+      this.activities = this.activities.filter(activity => String(activity.petId) !== idToDelete);
+
       if (this.pets.length < initialCount) {
+        console.log(`🧹 Все записи питомца ${idToDelete} удалены из модели`);
+        
+       
+        this._notify('activitiesUpdated'); 
+        
         this._notify('petDeleted', idToDelete);
+        
         return true;
       }
       return false;
@@ -149,40 +233,15 @@ export class PetModel extends Observable {
     return this.activities;
   }
 
-  async addActivity(activity) {
-    const body = {
-      petId: String(activity.petId),
-      date: this._fixDate(activity.date),
-      time: this._fixTime(activity.time),
-      type: activity.type,
-      duration: activity.duration,
-      distance: activity.distance,
-      foodType: activity.foodType,
-      amount: activity.amount,
-      title: activity.title,
-      description: activity.description,
-      status: activity.status || "completed"
-    };
-
-    let newActivity;
-    if (this._apiAvailable) {
-      try {
-        newActivity = await apiService.createActivity(body);
-      } catch (e) {
-        newActivity = this._createLocalActivity(body);
-      }
-    } else {
-      newActivity = this._createLocalActivity(body);
-    }
-
-    // fallback id если сервер не вернул id
-newActivity.id = String(newActivity.id ?? Date.now());
-
-    newActivity.petId = String(newActivity.petId);
-    this.activities.push(newActivity);
-    this._notify("activityAdded", newActivity);
+async addActivity(activity) {
+  const newActivity = await apiService.createActivity(activity);
+  if (newActivity) {
+    this.activities.push(newActivity); // ВАЖНО: Новая запись должна попасть в массив ДО рендера
+    this._notify('activityAdded', newActivity);
     return newActivity;
   }
+  return null;
+}
 
   _createLocalActivity(data) {
     return { id: String(Date.now()), ...data };
@@ -224,24 +283,50 @@ newActivity.id = String(newActivity.id ?? Date.now());
 
   async deleteActivity(id) {
     id = String(id);
-    const index = this.activities.findIndex(a => String(a.id) === id);
-    if (index === -1) {
-      console.warn("⚠ Activity not found:", id);
-      return false;
-    }
-
-    if (this._apiAvailable) {
-      try {
-        await apiService.deleteActivity(id);
-      } catch (e) {
-        console.warn("API deleteActivity error — deleting locally only", e);
-      }
-    }
-
-    const removed = this.activities.splice(index, 1)[0];
-    this._notify("activityDeleted", removed);
-    return true;
+  const index = this.activities.findIndex(a => String(a.id) === id);
+  if (index === -1) {
+    console.warn("⚠ Activity not found:", id);
+    return false;
   }
+
+  const activityToDelete = this.activities[index];
+  
+  console.log("🗑️ Deleting activity:", {
+    id: id,
+    type: activityToDelete.type,
+    title: activityToDelete.title,
+    date: activityToDelete.date
+  });
+
+  try {
+    // 1. Сначала удаляем на сервере (если API доступно)
+    if (this._apiAvailable && apiService && apiService.deleteActivity) {
+      await apiService.deleteActivity(id);
+    }
+    
+    // 2. Затем удаляем локально
+    this.activities.splice(index, 1);
+    
+    // 3. Уведомляем о удалении (ВАЖНО: после успешного удаления)
+    this._notify("activityDeleted", activityToDelete);
+    
+    console.log("✅ Activity deleted successfully:", id);
+    return true;
+    
+  } catch (e) {
+    console.error("❌ Error deleting activity:", e);
+    
+    // Если API недоступно или ошибка - все равно удаляем локально
+    if (!this._apiAvailable || e.message.includes("offline") || e.message.includes("network")) {
+      this.activities.splice(index, 1);
+      this._notify("activityDeleted", activityToDelete);
+      console.log("⚠ Deleted locally (offline mode)");
+      return true;
+    }
+    
+    return false;
+  }
+}
 
   // ========== Напоминания ==========
   getReminders() {

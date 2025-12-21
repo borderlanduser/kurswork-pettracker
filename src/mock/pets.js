@@ -7,7 +7,7 @@ export const mockPets = [
     age: 3,
     weight: 24.5,
     height: 55,
-    // Убрали: lastVetVisit и nextEvent
+
 photos: [
   { date: '15.10.2025', weight: 24.5, height: 55, src: 'styles/images/buddy-1.jpg' },
   { date: '01.04.2025', weight: 23.8, height: 54, src: 'styles/images/buddy-2.jpg' },

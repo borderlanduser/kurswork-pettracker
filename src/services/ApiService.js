@@ -112,32 +112,6 @@ async deleteActivity(id) {
 }
 
 
-  // ========== НАПОМИНАНИЯ (локальные) ==========
-  async getReminders() {
-    return Promise.resolve([]);
-  }
-
-  async createReminder(reminderData) {
-    return Promise.resolve({
-      id: Date.now(),
-      ...reminderData,
-      createdAt: new Date().toISOString()
-    });
-  }
-
-  async updateReminder(id, reminderData) {
-    return Promise.resolve({
-      id,
-      ...reminderData,
-      updatedAt: new Date().toISOString()
-    });
-  }
-
-  async deleteReminder(id) {
-    return Promise.resolve({ id, deleted: true });
-  }
-
-  // ========== ФОТО (локальные) ==========
   // ========== ФОТО ==========
 async getPhotos() {
   return this.request('/photos');

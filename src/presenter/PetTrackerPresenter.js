@@ -35,7 +35,7 @@ _init() {
     // Работа с напоминаниями
     const getRemindersMethod = this._model.getReminders && typeof this._model.getReminders === 'function';
     if (getRemindersMethod) {
-      const reminders = this._model.getReminders() || [];
+     const reminders = this._model.getUpcomingProcedures(7);
       if (!reminders || reminders.length === 0) {
         this._addDemoEvents();
       } else {
@@ -128,7 +128,8 @@ _getDateOffset(days) {
     try {
       const today = new Date();
       today.setHours(0,0,0,0);
-      const reminders = this._model.getReminders() || [];
+      const reminders = this._model.getUpcomingProcedures(7);
+
       // удаляем старые ветвизиты (до сегодня)
       const filtered = reminders.filter(r => {
         if (!r.type) return true;
@@ -137,18 +138,7 @@ _getDateOffset(days) {
         if (!d) return true;
         return d >= today;
       });
-      // перезапишем (модель в демо-стеке позволяет это; если нет, пропустим)
-      try { this._model.reminders = filtered; } catch (e) { /* noop */ }
-
-      // если нет ветвизитов — подсеем несколько дат в конце декабря/январе
-      if (!filtered.some(r => r.type === 'vet' || r.type === 'vaccination')) {
-        if (typeof this._model.addReminder === 'function') {
-          this._model.addReminder({ petId: 1, type: 'vet', title: 'Визит к ветеринару', date: '20.12.2025' });
-          this._model.addReminder({ petId: 2, type: 'vet', title: 'Визит к ветеринарю', date: '22.12.2025' });
-          this._model.addReminder({ petId: 1, type: 'vaccination', title: 'Плановая вакцинация', date: '05.01.2026' });
-          this._model.addReminder({ petId: 3, type: 'hygiene', title: 'Гигиенический осмотр', date: '07.01.2026' });
-        }
-      }
+      
     } catch (e) {
       // noop
     }
@@ -422,13 +412,36 @@ _renderReminders() {
   const remindersGrid = this._container.querySelector('#reminders-grid');
   if (!remindersGrid) return;
 
-  const activities = this._model.getActivities ? this._model.getActivities() : [];
+  // Получаем ВСЕ процедуры и напоминания
+  const allActivities = this._model.getActivities ? this._model.getActivities() : [];
+  const allReminders = this._model.getReminders ? this._model.getReminders() : [];
   
-  // Фильтруем только type="procedure" и даты на ближайшую неделю
-  const upcoming = activities.filter(act => 
-    act.type === 'procedure' && this._isWithinNextWeek(act.date)
-  );
-
+  // Объединяем и фильтруем по дате
+  const allProcedures = [
+    ...allActivities.filter(a => a.type === 'procedure' || a.type === 'vaccination'),
+    ...allReminders.filter(r => 
+      ['vet', 'vaccination', 'hygiene', 'procedure', 'medical', 'health', 'grooming']
+      .includes(r.type)
+    )
+  ];
+  
+  // Фильтруем по дате (ближайшие 7 дней)
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  
+  const weekLater = new Date();
+  weekLater.setDate(today.getDate() + 7);
+  weekLater.setHours(23, 59, 59, 999);
+  
+  const upcoming = allProcedures.filter(item => {
+    const date = item.date || item.scheduledDate;
+    const normalizedDate = this._normalizeToDDMMYYYY(date);
+    const itemDate = this._ddmmyyyyToDate(normalizedDate);
+    
+    if (!itemDate) return false;
+    
+    return itemDate >= today && itemDate <= weekLater;
+  });
   if (upcoming.length === 0) {
     remindersGrid.innerHTML = `<div style="text-align:center;padding:20px"><p>Нет активных напоминаний на ближайшую неделю</p></div>`;
     return;
@@ -472,14 +485,23 @@ _renderReminders() {
   }
 
   _renderFeedingActivities() {
-    const container = this._container.querySelector('#feeding-activities');
-    if (!container) return;
-    const feedingActivities = (this._model.getActivities() || []).filter(a => a.type === ActivityTypes.FEEDING && this._isInCurrentWeek(a.date));
-    
-    if (feedingActivities.length === 0) {
-      container.innerHTML = `<div class="empty-day"><p>Нет записей о кормлениях за текущую неделю</p></div>`;
-      return;
-    }
+     const container = this._container.querySelector('#feeding-activities');
+  if (!container) return;
+  
+  // Получаем ВСЕХ существующих питомцев
+  const existingPetIds = new Set(this._model.getPets().map(p => String(p.id)));
+  
+  // Фильтруем активности: только feeding, текущая неделя и существующие питомцы
+  const feedingActivities = (this._model.getActivities() || []).filter(a => 
+    a.type === ActivityTypes.FEEDING && 
+    this._isInCurrentWeek(a.date) &&
+    existingPetIds.has(String(a.petId)) // ВАЖНО: только существующие питомцы
+  );
+  
+  if (feedingActivities.length === 0) {
+    container.innerHTML = `<div class="empty-day"><p>Нет записей о кормлениях за текущую неделю</p></div>`;
+    return;
+  }
     
     const activitiesByDay = this._groupActivitiesByDay(feedingActivities);
     container.innerHTML = Object.entries(activitiesByDay).map(([date, activities]) => `
@@ -527,12 +549,18 @@ _renderReminders() {
       </div>
     `).join('');
   }
-
 _renderWalkingActivities() {
   const container = this._container.querySelector('#walking-activities');
   if (!container) return;
   
-  const walkingActivities = (this._model.getActivities() || []).filter(a => a.type === ActivityTypes.WALKING && this._isInCurrentWeek(a.date));
+  // Получаем ВСЕХ существующих питомцев
+  const existingPetIds = new Set(this._model.getPets().map(p => String(p.id)));
+  
+  const walkingActivities = (this._model.getActivities() || []).filter(a => 
+    a.type === ActivityTypes.WALKING && 
+    this._isInCurrentWeek(a.date) &&
+    existingPetIds.has(String(a.petId)) // ВАЖНО: только существующие питомцы
+  );
   
   if (walkingActivities.length === 0) {
     container.innerHTML = `<div class="empty-day"><p>Нет записей о прогулках за текущую неделю</p></div>`;
@@ -592,7 +620,37 @@ _renderWalkingActivities() {
     </div>
   `).join('');
 }
-
+_cleanupAfterPetDeletion(petId) {
+  try {
+    // Удаляем все активности этого питомца из журнала ухода
+    const activitiesToRemove = this._model.getActivities(petId);
+    
+    if (activitiesToRemove && activitiesToRemove.length > 0) {
+      // Удаляем каждую активность через модель
+      activitiesToRemove.forEach(activity => {
+        this._model.activities = this._model.activities.filter(
+          a => String(a.petId) !== String(petId)
+        );
+      });
+    }
+    
+    // Также удаляем все напоминания этого питомца
+    if (this._model.getReminders) {
+      const reminders = this._model.getReminders() || [];
+      const petReminders = reminders.filter(r => String(r.petId) === String(petId));
+      
+      petReminders.forEach(reminder => {
+        if (this._model.deleteReminder) {
+          this._model.deleteReminder(reminder.id);
+        }
+      });
+    }
+    
+    console.log(`🧹 Очищены все записи питомца ${petId} из UI`);
+  } catch (error) {
+    console.error('Ошибка при очистке данных питомца:', error);
+  }
+}
 // Добавьте этот вспомогательный метод для сортировки дней
 _sortDaysByWeekOrder(daysArray) {
   // Дни недели в правильном порядке (0=воскресенье, 1=понедельник, ...)
@@ -692,7 +750,6 @@ _renderProceduresList() {
       default: return '<i class="fas fa-notes-medical"></i>';
     }
   }
-
 _handleAddFeeding() {
   try {
     const modal = new ModalComponent('feeding', null, this._model);
@@ -706,9 +763,7 @@ _handleAddFeeding() {
       const petId = parseInt(formData.petId);
       const dateNormalized = this._normalizeToDDMMYYYY(formData.date || new Date());
       
-      // Создаем объект активности С ID
       const newActivity = {
-        // НЕ добавляем id здесь - модель сама его сгенерирует или получит от API
         type: 'feeding',
         petId: petId,
         date: dateNormalized,
@@ -716,16 +771,14 @@ _handleAddFeeding() {
         foodType: formData.foodType,
         amount: formData.amount ? parseFloat(formData.amount) : null,
         description: formData.description || '',
-        // Добавляем статус для API
         status: 'completed'
       };
       
       console.log('📝 Создаем новое кормление:', newActivity);
       
       try {
-        // ЖДЕМ результат с ID!
         const addedActivity = await this._model.addActivity(newActivity);
-        console.log('✅ Кормление добавлено (с ID):', addedActivity);
+        
         
         if (!addedActivity || !addedActivity.id) {
           console.error('❌ Активность добавлена без ID!');
@@ -733,16 +786,21 @@ _handleAddFeeding() {
           return;
         }
         
-        // Обновляем интерфейс
+        // 🔴 ВАЖНОЕ ИСПРАВЛЕНИЕ: вызываем принудительное обновление всех компонентов
         setTimeout(() => {
-          this._renderCareLogContent();
-          this._updateCalendar();
+          this._renderCareLogContent();  // Обновляем журнал
+          this._renderReminders();        // Обновляем напоминания (даже если это не процедура!)
+          this._updateCalendar();         // Обновляем календарь
+          this._updateStats();            // Обновляем статистику
+          
           
         }, 100);
         
+        modal.close();
+        
       } catch (error) {
         console.error('❌ Ошибка при добавлении кормления:', error);
-       
+        this._showNotification('Ошибка при добавлении кормления', 'error');
       }
     });
     
@@ -765,7 +823,8 @@ _handleAddWalk() {
         return;
       }
 
-      const petId = String(formData.petId);
+      const petId = parseInt(formData.petId);
+
 
       const newActivity = {
         type: "walking",
@@ -799,8 +858,7 @@ _handleAddWalk() {
   } catch (e) {
     console.error(e);
   }
-}
-_handleAddProcedure() {
+}_handleAddProcedure() {
   try {
     const modal = new ModalComponent('procedure', null, this._model);
 
@@ -810,11 +868,9 @@ _handleAddProcedure() {
         return;
       }
 
-      const petId = String(formData.petId);
-
       const newActivity = {
         type: "procedure",
-        petId,
+        petId: String(formData.petId),
         title: formData.title,
         description: formData.description || "",
         date: this._normalizeToDDMMYYYY(formData.date),
@@ -822,16 +878,44 @@ _handleAddProcedure() {
         status: "completed"
       };
 
+      // Добавляем активность
       const added = await this._model.addActivity(newActivity);
 
-      this._renderCareLogContent();
-      this._updateCalendar();
+      if (added) {
+        modal.close();
+        
+        // 🔥 ОБНОВЛЯЕМ НАПОМИНАНИЯ СРАЗУ
+        this._forceUpdateReminders();
+        
+        // Обновляем остальное
+        this._renderCareLogContent();
+        this._updateCalendar();
+        this._updateStats();
+      }
     });
 
     modal.render(document.body);
     modal.open();
   } catch (e) {
     console.error(e);
+  }
+}
+_forceUpdateReminders() {
+  try {
+    console.log('🔁 Принудительное обновление напоминаний...');
+    
+    // 1. Обновляем раздел напоминаний
+    this._renderReminders();
+    
+    // 2. Также обновляем журнал ухода (вкладка процедур)
+    const proceduresContainer = this._container.querySelector('#procedures-list');
+    if (proceduresContainer) {
+      this._renderProceduresList();
+    }
+    
+    console.log('✅ Напоминания обновлены');
+  } catch (error) {
+    console.error('❌ Ошибка при обновлении напоминаний:', error);
   }
 }
 _handleAddPhoto() {
@@ -932,7 +1016,8 @@ _handleAddPhoto() {
         return;
       }
 
-      const petId = String(formData.petId);
+      const petId = parseInt(formData.petId);
+
 
       const newActivity = {
         type: "vaccination",
@@ -1001,8 +1086,7 @@ _updateAllComponents() {
     this._renderPets(); 
     if (this._photoGrowthComponent) this._photoGrowthComponent.refreshWithoutResetting();
     this._updateStats();
-    
-    // ДОБАВЛЯЕМ ОБНОВЛЕНИЕ ДРУГИХ КОМПОНЕНТОВ:
+ 
     this._renderCareLogContent();  // Журнал ухода
     this._renderReminders();       // Напоминания
     
@@ -1013,25 +1097,52 @@ _updateAllComponents() {
     }
   });
 
-  this._model.addObserver('petDeleted', () => { 
-    this._renderPets(); 
-    if (this._photoGrowthComponent) this._photoGrowthComponent.refreshWithoutResetting();
-    this._updateStats(); 
-  });
+  this._model.addObserver('petDeleted', (deletedPetId) => { 
+  console.log(`🔄 Обновляем UI после удаления питомца ${deletedPetId}`);
+  this._renderPets(); 
+  this._renderCareLogContent(); // Это обновит журнал ухода
+  this._renderReminders(); // Это обновит напоминания
+  this._updateStats(); 
+  
+  // Принудительно обновляем календарь
+  setTimeout(() => {
+    this._reRenderCalendarSection();
+  }, 50);
+  
+  if (this._photoGrowthComponent) {
+    this._photoGrowthComponent.refreshWithoutResetting();
+  }
+});
 
     
-    this._model.addObserver('activityAdded', () => { 
-      this._renderCareLogContent(); 
-      this._updateCalendar(); 
-    });
+    this._model.addObserver('activityAdded', (newActivity) => { 
+    this._renderCareLogContent(); 
+    
+    // ОСОБО ВАЖНО: если это процедура, обновляем напоминания
+    if (newActivity.type === 'procedure' || newActivity.type === 'vaccination') {
+      
+        this._renderReminders(); 
+     
+    }
+    
+    this._updateCalendar(); 
+  });
     
     this._model.addObserver('activityUpdated', () => { 
       this._renderCareLogContent(); 
+      if (updatedActivity.type === 'procedure' || updatedActivity.type === 'vaccination') {
+      this._renderReminders(); // 🔥 УБИРАЕМ setTimeout - обновляем СРАЗУ
+    }
       this._updateCalendar(); 
     });
     
     this._model.addObserver('activityDeleted', () => { 
       this._renderCareLogContent(); 
+    
+    // Если удалена процедура, обновляем напоминания СРАЗУ
+    if (deletedActivity.type === 'procedure' || deletedActivity.type === 'vaccination') {
+      this._renderReminders(); // 🔥 УБИРАЕМ setTimeout - обновляем СРАЗУ
+    }
       this._updateCalendar(); 
     });
     
@@ -1078,8 +1189,10 @@ _updateAllComponents() {
     });
   }
 
+
   // 2. ОДИН обработчик для ВСЕХ действий
-  this._container.addEventListener('click', (e) => {
+  document.addEventListener('click', (e) => {
+
     const target = e.target;
     
     // Ищем элемент с data-action
@@ -1166,66 +1279,99 @@ _updateAllComponents() {
 
   // 4. Обработка навигации
   this._bindNavigation();
-}
-_handleEditActivity(activityId) {
+}_handleEditActivity(activityId) {
   try {
     const activities = this._model.getActivities();
     const activity = activities.find(a => String(a.id) === String(activityId));
 
-    if (!activity) {
-      alert("Активность не найдена!");
-      return;
-    }
+    if (!activity) return;
 
-    let modalType = "";
-    switch (activity.type) {
-      case "walking": modalType = "walk"; break;
-      case "feeding": modalType = "feeding"; break;
-      case "procedure": modalType = "procedure"; break;
-      case "hygiene": modalType = "hygiene"; break;
-      case "vaccination": modalType = "vaccination"; break;
-      default: modalType = "activity";
-    }
+    let modalType = activity.type; 
+    if (activity.type === 'walking') modalType = 'walk'; 
 
-    const modal = new ModalComponent(modalType, { ...activity }, this._model);
+    const modal = new ModalComponent(modalType, activity, this._model);
 
     modal.setOnSubmit(async (formData) => {
       const updated = {
         ...activity,
         ...formData,
-        petId: String(formData.petId || activity.petId),
-        date: this._normalizeToDDMMYYYY(formData.date),
-        time: formData.time || activity.time
+        date: this._normalizeToDDMMYYYY(formData.date)
       };
 
+      console.log('✏️ Редактируем активность:', { old: activity, updated: updated });
+
       await this._model.updateActivity(activity.id, updated);
+
       modal.close();
-
-      // Удаляем закрытую модалку из массива
-      const index = this._modals.indexOf(modal);
-      if (index !== -1) this._modals.splice(index, 1);
-      const updatedActivity = this._model.getActivities().find(a => a.id === activity.id);
-
-      this._renderCareLogContent();
-      this._updateCalendar(true);
+      
+      // 🔴 ОБНОВЛЯЕМ ВСЁ НЕМЕДЛЕННО
+      setTimeout(() => {
+        console.log('🔄 Обновляем UI после редактирования активности');
+        
+        this._renderCareLogContent();  // Журнал ухода
+        
+        // 🔴 ВАЖНО: обновляем напоминания для ЛЮБОЙ активности
+        this._renderReminders(); 
+        
+        // Обновляем календарь
+        if (typeof this._updateCalendar === 'function') {
+          try {
+            this._updateCalendar(true);
+          } catch(e) {
+            console.error('Ошибка обновления календаря:', e);
+          }
+        }
+        
+        // Обновляем статистику
+        this._updateStats();
+        
+        // Показываем уведомление
+        this._showNotification('Активность обновлена!', 'success');
+      }, 100);
     });
 
     modal.render(document.body);
     modal.open();
-    this._modals.push(modal);
-
   } catch (e) {
-    console.error(e);
+    console.error('Ошибка при редактировании активности:', e);
+    this._showNotification('Ошибка при редактировании', 'error');
   }
 }
 
+
+
+_refreshUI() {
+  // Этот метод вызывает перерисовку всех ключевых блоков
+  this._renderCareLogContent(); // Лог заботы
+  this._updateCalendar(true);    // Календарь
+  this._renderReminders();       // Напоминания (ВАЖНО!)
+  this._updateStats();           // Статистика
+  
+  if (this._photoGrowthComponent) {
+    this._photoGrowthComponent.refreshWithoutResetting();
+  }
+}
+
+_fullUpdate() {
+  this._renderCareLogContent();
+  this._renderReminders(); // Это обновит блок "Ближайшие визиты"
+  this._updateCalendar(true);
+  this._updateStats();
+  
+  if (this._photoGrowthComponent) {
+    this._photoGrowthComponent.refreshWithoutResetting();
+  }
+}
 
 _handleEditReminder(reminderId) {
   try {
     const reminders = this._model.getReminders() || [];
     const reminder = reminders.find(r => r.id === parseInt(reminderId));
 
-    if (!reminder) return;
+    if (!reminder) {
+      this._showNotification('Напоминание не найдено', 'error');
+      return;
+    }
 
     let modalType = 'procedure';
     if (reminder.type === 'vaccination') modalType = 'vaccination';
@@ -1256,36 +1402,51 @@ _handleEditReminder(reminderId) {
           }
         }
 
+        console.log('✏️ Редактируем напоминание:', { old: reminder, updated: updatedData });
+
+        let success = false;
+        
         if (this._model.updateReminder) {
-          const success = this._model.updateReminder(reminder.id, updatedData);
-          if (success) {
-            modal.close();
-            const index = this._modals.indexOf(modal);
-            if (index !== -1) this._modals.splice(index, 1);
-
-            const updatedReminder = this._model.getReminders().find(r => r.id === reminder.id);
-
-            this._renderCareLogContent();
-            this._updateCalendar(true);
-            this._renderReminders();
-          }
+          success = this._model.updateReminder(reminder.id, updatedData);
         } else {
+          // Fallback
           const index = reminders.findIndex(r => r.id === reminder.id);
           if (index !== -1) {
             reminders[index] = updatedData;
             this._model._notify('reminderUpdated', updatedData);
-            modal.close();
-            const modalIndex = this._modals.indexOf(modal);
-            if (modalIndex !== -1) this._modals.splice(modalIndex, 1);
-
-            this._renderCareLogContent();
-            this._updateCalendar(true);
-            this._renderReminders();
+            success = true;
           }
         }
 
+        if (success) {
+          modal.close();
+          
+          // 🔥 УБИРАЕМ setTimeout - обновляем СРАЗУ
+          console.log('🔄 Обновляем UI после редактирования напоминания');
+          
+          // 1. ОБНОВЛЯЕМ НАПОМИНАНИЯ ПЕРВЫМ ДЕЛОМ
+          this._renderReminders();
+          
+          // 2. Обновляем журнал ухода
+          this._renderCareLogContent();
+          
+          // 3. Обновляем календарь
+          if (typeof this._updateCalendar === 'function') {
+            try {
+              this._updateCalendar(true);
+            } catch(e) {
+              console.error('Ошибка обновления календаря:', e);
+            }
+          }
+          
+          // 4. Показываем уведомление
+          this._showNotification('Напоминание обновлено!', 'success');
+        } else {
+          this._showNotification('Не удалось обновить напоминание', 'error');
+        }
       } catch (error) {
-        console.error(error);
+        console.error('Ошибка при редактировании напоминания:', error);
+        this._showNotification('Ошибка при редактировании', 'error');
       }
     });
 
@@ -1294,67 +1455,65 @@ _handleEditReminder(reminderId) {
     this._modals.push(modal);
 
   } catch (error) {
-    console.error(error);
+    console.error('Ошибка при открытии формы редактирования напоминания:', error);
+    this._showNotification('Ошибка при открытии формы', 'error');
   }
-}
+}async _handleDeleteActivity(activityIdNum) {
+  if (!confirm('Вы уверены, что хотите удалить эту активность?')) return;
 
-async _handleDeleteActivity(activityIdNum) {
-      activityIdNum = String(activityIdNum); // или Number(...)
-
-  
-  if (!confirm('Вы уверены, что хотите удалить эту активность?')) {
-    return;
-  }
-  
-  console.log('Удаляем активность ID:', activityIdNum);
-  
-  // Получаем активность для информации
-  const activities = this._model.getActivities() || [];
-  const activity = activities.find(a => a.id === activityIdNum);
-  
-  if (!activity) {
-    alert('Активность не найдена');
-    return;
-  }
-  
-  const petName = this._getPetName(activity.petId);
-  
   try {
-    // Используем метод модели для удаления
-    let success = false;
+    const activityId = String(activityIdNum);
     
-    if (this._model.deleteActivity) {
-      success = await this._model.deleteActivity(String(activityIdNum));
-
-    } else {
-      // Fallback: удаляем локально
-      const index = activities.findIndex(a => a.id === activityIdNum);
-      if (index !== -1) {
-        activities.splice(index, 1);
-        this._model._notify('activityDeleted', activity);
-        success = true;
-      }
+    // Получаем активность перед удалением, чтобы знать её тип
+    const activities = this._model.getActivities();
+    const activity = activities.find(a => String(a.id) === activityId);
+    
+    if (!activity) {
+      console.log('❌ Активность не найдена');
+      return;
     }
+    
+    const wasProcedure = activity.type === 'procedure' || activity.type === 'vaccination';
+    console.log('🗑️ Удаляем активность:', { id: activityId, type: activity.type, title: activity.title });
+
+    const success = await this._model.deleteActivity(activityId);
     
     if (success) {
-      console.log('Активность удалена');
+      // ОБНОВЛЯЕМ UI НЕМЕДЛЕННО, без setTimeout
+      console.log('🔄 Обновляем UI после удаления активности');
       
-      // Обновляем интерфейс
-      setTimeout(() => {
-        this._renderCareLogContent();
-        this._updateCalendar(true);
-       
-      }, 100);
+      // 1. Обновляем журнал ухода
+      this._renderCareLogContent();
+      
+      // 2. ОСОБО ВАЖНО: если это была процедура - обновляем напоминания
+      if (wasProcedure) {
+        console.log('📋 Удалена процедура - обновляем напоминания НЕМЕДЛЕННО');
+        this._renderReminders(); // 🔥 ВАЖНО: обновляем СРАЗУ!
+      }
+      
+      // 3. Обновляем календарь
+      if (typeof this._updateCalendar === 'function') {
+        try {
+          this._updateCalendar(true);
+        } catch(e) {
+          console.error('Ошибка обновления календаря:', e);
+        }
+      }
+      
+      // 4. Обновляем статистику
+      this._updateStats();
+      
+      // 5. Показываем уведомление
+      
     } else {
       
+      
     }
-    
   } catch (error) {
     
     
   }
 }
-
 _handleDeleteReminder(reminderId) {
   const reminderIdNum = parseInt(reminderId);
   
@@ -1362,7 +1521,7 @@ _handleDeleteReminder(reminderId) {
     return;
   }
   
-  console.log('Удаляем напоминание ID:', reminderIdNum);
+  console.log('🗑️ Удаляем напоминание ID:', reminderIdNum);
   
   try {
     let success = false;
@@ -1381,21 +1540,35 @@ _handleDeleteReminder(reminderId) {
     }
     
     if (success) {
-      console.log('Напоминание удалено');
+      console.log('✅ Напоминание удалено');
       
-      setTimeout(() => {
-        this._renderCareLogContent();
-        this._updateCalendar(true);
-        this._renderReminders();
-       
-      }, 100);
+      // 🔥 УБИРАЕМ setTimeout - обновляем СРАЗУ
+      console.log('🔄 Обновляем UI после удаления напоминания');
+      
+      // 1. ОБНОВЛЯЕМ НАПОМИНАНИЯ ПЕРВЫМ ДЕЛОМ
+      this._renderReminders();
+      
+      // 2. Обновляем журнал ухода
+      this._renderCareLogContent();
+      
+      // 3. Обновляем календарь
+      if (typeof this._updateCalendar === 'function') {
+        try {
+          this._updateCalendar(true);
+        } catch(e) {
+          console.error('Ошибка обновления календаря:', e);
+        }
+      }
+      
+      // 4. Показываем уведомление
+      this._showNotification('Напоминание удалено!', 'success');
     } else {
-      alert('Не удалось удалить напоминание');
+      console.error('❌ Не удалось удалить напоминание');
+      this._showNotification('Не удалось удалить напоминание', 'error');
     }
     
   } catch (error) {
-    console.error('Ошибка при удалении напоминания:', error);
-    alert('Произошла ошибка при удалении');
+   
   }
 }
   _bindNavigation() {
@@ -1468,29 +1641,37 @@ _handleEditPet(pet) {
     console.error('Ошибка при редактировании питомца:', e);
   }
 }
-
-  _handleDeletePet(pet) {
+_handleDeletePet(pet) {
   try {
     const modal = new ModalComponent('delete', pet, this._model);
-
-    modal.setOnConfirm(() => {
-      // Явно преобразуем ID в строку (или число, в зависимости от того, что ожидает модель)
-      const petId = String(pet.id); // или Number(pet.id) если модель ожидает числа
+    modal.setOnConfirm(async () => {
+      const petId = String(pet.id);
+      const success = await this._model.deletePet(petId);
       
-      const success = this._model.deletePet(petId);
       if (success) { 
+        // ДОПОЛНИТЕЛЬНО: Очищаем все связанные данные
+        this._cleanupAfterPetDeletion(petId);
+        
+        // СРАЗУ перерисовываем всё
         this._renderPets(); 
-        this._updateStats(); 
-      } else {
-        console.error('Не удалось удалить питомца с ID:', petId);
+        this._updateStats();
+        this._renderCareLogContent();
+        this._renderReminders();
+        
+        if (this._photoGrowthComponent) {
+          this._photoGrowthComponent.refreshWithoutResetting();
+        }
+        
+        // Убеждаемся, что календарь обновлен
+        setTimeout(() => {
+          this._reRenderCalendarSection();
+        }, 100);
       }
     });
-    
     modal.render(document.body);
     modal.open();
-    this._modals.push(modal);
-  } catch (e) { 
-    console.error('Ошибка при удалении питомца:', e);
+  } catch (e) {
+    console.error(e);
   }
 }
 _handleAddPet() {
@@ -1542,18 +1723,27 @@ _handleAddPet() {
   };
   return slugs[petId] || `pet-${petId}`;
 }
-
-  _getPetName(petId) {
-  // Преобразуем ID к числу если это строка
-  const id = typeof petId === 'string' ? parseInt(petId) : petId;
+_getPetName(petId) {
+  if (!petId) return 'Питомец';
+  
+  // Преобразуем ID к строке для сравнения
+  const idStr = String(petId);
+  
+  // Проверяем, существует ли питомец с таким ID
+  const allPets = this._model.getPets();
+  const petExists = allPets.some(pet => String(pet.id) === idStr);
+  
+  if (!petExists) {
+    console.warn(`⚠️ Питомец с ID ${idStr} не найден в модели!`);
+    return 'Удаленный питомец'; // Или возвращаем null
+  }
   
   // Получаем питомца из модели
-  const pet = this._model.getPetById ? this._model.getPetById(id) : null;
+  const pet = this._model.getPetById(idStr);
   
-  // Возвращаем имя или "Питомец" если не найдено
-  return pet ? pet.name : 'Питомец';
+  // Возвращаем имя или "Неизвестный питомец"
+  return pet ? pet.name : 'Неизвестный питомец';
 }
-
   _getFoodTypeInRussian(foodType) {
     const foodTypes = { 'dry':'Сухой корм', 'wet':'Влажный корм', 'natural':'Натуральная пища' };
     return foodTypes[foodType] || foodType || 'Кормление';
@@ -1576,6 +1766,14 @@ _handleAddPet() {
       try { statsComp.update(); } catch (e) { /* noop */ }
     }
   }
+  _updateCalendar(force = false) {
+  try {
+    // Просто вызываем перерисовку календаря
+    this._reRenderCalendarSection();
+  } catch (error) {
+    console.error('Ошибка обновления календаря:', error);
+  }
+}
 
   /* ===================== CURRENT WEEK HELPERS ===================== */
 
